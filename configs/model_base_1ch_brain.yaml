@@ -1,0 +1,7 @@
+# Biến thể kênh của model_base.yaml: data.windows = [brain].
+_base_: model_base.yaml
+experiment:
+  name: model_base_1ch_brain
+  output_dir: ./runs/model_base_1ch_brain
+data:
+  windows: [brain]

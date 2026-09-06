@@ -1,0 +1,7 @@
+# Biến thể kênh của model_lesion_guided.yaml: data.windows = [brain, subdural, bone].
+_base_: model_lesion_guided.yaml
+experiment:
+  name: model_lesion_guided_3ch_all
+  output_dir: ./runs/model_lesion_guided_3ch_all
+data:
+  windows: [brain, subdural, bone]

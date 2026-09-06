@@ -1,0 +1,29 @@
+# model_lesion_guided 
+#   - lesion_guided.attention_floor: A' = 0.5 + 0.5*A
+#   - lesion_guided.norm: layernorm thay vì batchnorm (batch nhỏ, lớp hiếm)
+#   - lesion_guided.multiscale: gộp attention trên 3 tầng cuối thay vì 1 tầng
+#
+# Chọn model_base nếu ưu tiên định vị đúng vùng tổn thương (segmentation).
+# Chọn model_lesion_guided nếu ưu tiên phát hiện đúng loại tổn thương (5 lớp
+# phân loại ICH).
+
+_base_: model_base.yaml
+
+experiment:
+  name: model_lesion_guided
+  output_dir: ./runs/model_lesion_guided
+
+model:
+  cls_head: lesion_guided
+  lesion_guided:
+    attention_floor: true
+    norm: layernorm
+    multiscale: true
+
+loss:
+  segmentation: dice            # bài báo, công thức (6): chỉ Dice
+  classification: class_balanced_focal
+  focal_gamma: 2.0
+  pos_weight_clamp: null        # bài báo không nhắc tới việc chặn trên
+  weighting:
+    type: uncertainty

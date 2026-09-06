@@ -1,0 +1,7 @@
+# Biến thể kênh của model_lesion_guided.yaml: data.windows = [subdural].
+_base_: model_lesion_guided.yaml
+experiment:
+  name: model_lesion_guided_1ch_subdural
+  output_dir: ./runs/model_lesion_guided_1ch_subdural
+data:
+  windows: [subdural]

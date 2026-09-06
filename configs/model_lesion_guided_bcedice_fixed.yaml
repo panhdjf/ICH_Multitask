@@ -1,0 +1,16 @@
+# Biến thể loss thay thế của model_lesion_guided: giữ nguyên head
+# nhưng dùng loss segmentation + cách cân
+# bằng nhiệm vụ giống model_base (bce_dice + fixed alpha=0.7) thay vì
+# dice + uncertainty.
+
+_base_: model_lesion_guided.yaml
+
+experiment:
+  name: model_lesion_guided_bcedice_fixed
+  output_dir: ./runs/model_lesion_guided_bcedice_fixed
+
+loss:
+  segmentation: bce_dice
+  weighting:
+    type: fixed
+    alpha: 0.7

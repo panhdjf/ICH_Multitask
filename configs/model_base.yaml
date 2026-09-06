@@ -1,0 +1,38 @@
+# model_base — đầu phân loại smp_aux (đầu mặc định của segmentation_models_pytorch)
+#
+# Xem model_lesion_guided.yaml cho kiến trúc thay thế của bài báo.
+
+_base_: base.yaml
+
+experiment:
+  name: model_base
+  engine: supervised
+  output_dir: ./runs/model_base
+
+data:
+  windows: [brain, subdural]   # 2 kênh — cấu hình thắng (Bảng 2 bài báo)
+  augmentation: basic
+
+model:
+  cls_head: smp_aux
+  deep_supervision: false
+
+loss:
+  segmentation: bce_dice
+  classification: bce_pos_weight
+  weighting:
+    type: fixed
+    alpha: 0.7
+
+optim:
+  name: adam
+  lr: 5.0e-4
+  scheduler:
+    type: cosine_warmup
+    warmup_epochs: 5
+
+train:
+  epochs: 100
+  batch_size: 8
+  mini_batch: 32
+  patience: 20

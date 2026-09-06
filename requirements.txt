@@ -1,0 +1,28 @@
+# Phiên bản đã kiểm chứng trên máy phát triển (macOS, CPU, Python 3.12).
+#
+# QUAN TRỌNG — segmentation-models-pytorch phải >= 0.5.0.
+# Ở bản 0.5.0 chữ ký là `UnetPlusPlusDecoder.forward(self, features: List[Tensor])`;
+# các bản <= 0.4 dùng `forward(self, *features)`. Cả code cũ lẫn code này đều gọi
+# `decoder(features)` với một danh sách, nên chạy trên bản cũ sẽ lỗi TypeError.
+# Tên khoá trong `decoder.blocks` (`x_0_1`, `x_0_2`, ...) cũng phụ thuộc phiên bản
+# và được dùng cho deep supervision.
+segmentation-models-pytorch==0.5.0
+
+torch==2.13.0
+torchvision==0.28.0
+timm==1.0.29
+
+numpy==2.4.6
+scipy==1.17.1              # elastic deformation trong Transform2DStrong
+scikit-learn==1.9.0        # AUROC và F1
+pandas==3.0.3
+opencv-python-headless==5.0.0.93
+PyYAML==6.0.3
+tqdm==4.67.3
+
+# Tuỳ chọn
+# nibabel                  # chỉ cần cho scripts/prepare_unlabeled_data.py
+# wandb                    # theo dõi thí nghiệm
+
+# Phát triển
+pytest==9.0.3

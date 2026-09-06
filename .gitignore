@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Testing / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.mypy_cache/
+.ruff_cache/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Experiment outputs
+outputs/
+runs/
+logs/
+wandb/
+lightning_logs/
+checkpoints/
+*.ckpt
+*.pth
+*.pt
+*.onnx
+
+# Data (root-level only; ihc/data/ is source code)
+/data/
+/datasets/
+*.nii
+*.nii.gz
+*.dcm
+*.npy
+*.npz
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Secrets
+.env
+.env.*

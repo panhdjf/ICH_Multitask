@@ -1,0 +1,83 @@
+# Cấu hình gốc — mọi config khác kế thừa file này qua `_base_: base.yaml`.
+# Giá trị ở đây trùng với hành vi mặc định của code cũ trong sl-segment/.
+# Xem ihc/config.py để biết đầy đủ các trường và giá trị hợp lệ.
+
+experiment:
+  name: base
+  seed: 1234
+  engine: supervised          # supervised | meanteacher | self_training
+  output_dir: ./runs/base
+  wandb:
+    enabled: false
+    project: ihc
+
+data:
+  # Trường DUY NHẤT phụ thuộc máy. Sinh ra bằng:
+  #   python scripts/prepare_labeled_data.py \
+  #       --input-dir <thư mục nnU-Net> --output-dir <đường dẫn này>
+  root: /home/anhntp/IHC/BHSD
+  train_images: train2D/ct_2d
+  train_masks: train2D/mask_2d
+  val_images: test2D/ct_2d
+  val_masks: test2D/mask_2d
+  unlabeled_images: null
+  windows: [brain, subdural]  # số kênh đầu vào = số preset ở đây
+  window_jitter: false
+  img_size: 512
+  num_classes_cls: 5
+  only_foreground: true       # chỉ áp dụng cho tập train
+  bg_keep_ratio: 0.5
+  labeled_ratio: 1.0          # tỉ lệ volume có nhãn (thí nghiệm ít nhãn)
+  split_seed: 42
+  augmentation: basic         # none | basic | strong
+  num_workers: 2
+
+model:
+  arch: unetpp
+  encoder: tu-wide_resnet50_2
+  encoder_weights: imagenet
+  seg_classes: 1
+  cls_head: smp_aux           # smp_aux | pooled | multiscale | lesion_guided | none
+  dropout: 0.4
+  deep_supervision: false
+  warm_start: null
+  resume: null
+
+loss:
+  segmentation: bce_dice      # dice | bce_dice | focal_dice
+  classification: bce_pos_weight
+  weighting:
+    type: fixed               # fixed | uncertainty
+    alpha: 0.7                # trọng số nhánh segmentation
+  pos_weight_clamp: 10.0
+  pos_weight_from_data: false
+  focal_gamma: 2.0
+  deep_supervision_weight: 0.6
+
+optim:
+  name: adam
+  lr: 5.0e-4
+  weight_decay: 1.0e-5
+  grad_clip: 5.0
+  amp: true
+  scheduler:
+    type: cosine_warmup       # cosine_warmup | cosine_warm_restarts | none
+    warmup_epochs: 5
+    eta_min: 1.0e-6
+
+train:
+  epochs: 100
+  batch_size: 8
+  mini_batch: 32              # batch hiệu dụng qua gradient accumulation
+  val_batch_size: 16
+  patience: 20
+  save_every: 10
+
+ssl:
+  ema_decay: 0.999
+  lambda_u: 1.0
+  rampup_epochs: 5
+  fixmatch_tau: 0.8
+  consistency: masked_bce     # masked_bce | mse
+  batch_size_unlabeled: 4
+  pseudo_label_dir: null

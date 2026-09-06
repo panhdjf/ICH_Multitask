@@ -1,0 +1,343 @@
+"""Schema cấu hình cho toàn bộ thí nghiệm.
+
+Mọi thí nghiệm được mô tả bằng một file YAML. File con kế thừa file cha qua
+khóa `_base_`, và giá trị nào khai báo lại sẽ đè lên giá trị kế thừa (merge sâu
+theo từng khóa, không thay cả nhánh).
+
+    cfg = load_config("configs/model_base.yaml")
+    cfg = load_config("configs/base.yaml", overrides=["optim.lr=1e-4"])
+
+Giá trị mặc định của từng trường được đặt trùng với hành vi của code cũ trong
+`sl-segment/` và `code_ssl/`, để một config tối giản vẫn tái lập đúng bản gốc.
+"""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass, field, fields, is_dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+# ── Giá trị hợp lệ ────────────────────────────────────────────────────────
+ARCHS = ("unet", "unetpp", "deeplabv3plus", "fpn")
+ENCODERS = ("resnet50", "resnext50_32x4d", "tu-wide_resnet50_2", "efficientnet-b4")
+CLS_HEADS = ("smp_aux", "pooled", "multiscale", "lesion_guided", "none")
+AUGMENTATIONS = ("none", "basic", "strong")
+SEG_LOSSES = ("dice", "bce_dice", "focal_dice")
+CLS_LOSSES = ("bce_pos_weight", "class_balanced_focal", "none")
+WEIGHTINGS = ("fixed", "uncertainty")
+CONSISTENCIES = ("masked_bce", "mse")
+ENGINES = ("supervised", "meanteacher", "self_training")
+
+
+@dataclass
+class WandbConfig:
+    enabled: bool = False
+    project: str = "ihc"
+    run_name: str | None = None
+
+
+@dataclass
+class ExperimentConfig:
+    name: str = "unnamed"
+    seed: int = 1234
+    output_dir: str = "./runs/unnamed"
+    engine: str = "supervised"
+    wandb: WandbConfig = field(default_factory=WandbConfig)
+
+
+@dataclass
+class DataConfig:
+    root: str = ""
+    train_images: str = "train2D/ct_2d"
+    train_masks: str = "train2D/mask_2d"
+    val_images: str = "test2D/ct_2d"
+    val_masks: str = "test2D/mask_2d"
+    unlabeled_images: str | None = None
+
+    # Danh sách preset cửa sổ HU; độ dài quyết định số kênh đầu vào.
+    # Bài báo dùng ["brain", "subdural"] (2 kênh).
+    windows: list[str] = field(default_factory=lambda: ["brain", "subdural"])
+    window_jitter: bool = False  # `window_aug` của BHSDDataset cũ
+
+    img_size: int = 512
+    num_classes_cls: int = 5
+
+    # only_foreground=True giữ toàn bộ slice có tổn thương + `bg_keep_ratio`
+    # lần số đó slice nền lấy ngẫu nhiên (BHSDDataset cũ: 1114 fg + 557 bg).
+    only_foreground: bool = True
+    bg_keep_ratio: float = 0.5
+
+    # Tỉ lệ volume dùng làm dữ liệu có nhãn (thí nghiệm ít nhãn).
+    # Cắt ở mức volume, không ở mức lát, để tránh rò rỉ giữa train và val.
+    labeled_ratio: float = 1.0
+    split_seed: int = 42
+
+    augmentation: str = "basic"
+    num_workers: int = 2
+    # Nếu None, dùng chung num_workers. Đặt 0 để tránh deadlock fork worker
+    # khi validation chạy ngay sau train trong cùng epoch (đã gặp thực tế).
+    val_num_workers: int | None = None
+
+    @property
+    def in_channels(self) -> int:
+        return len(self.windows)
+
+
+@dataclass
+class LesionGuidedConfig:
+    """Ba biến thể của `LesionGuidedClsHead`, mặc định giữ hành vi cũ.
+
+    Xem `ihc/models/heads.py::LesionGuidedClsHead` để biết chi tiết từng cờ.
+    """
+
+    attention_floor: bool = False   # A' = 0.5 + 0.5*A thay vì A thuần
+    norm: str = "batchnorm"         # "batchnorm" | "layernorm"
+    multiscale: bool = False        # pool attention trên 3 tầng cuối thay vì 1
+
+
+@dataclass
+class ModelConfig:
+    arch: str = "unetpp"
+    encoder: str = "tu-wide_resnet50_2"
+    encoder_weights: str | None = "imagenet"
+    seg_classes: int = 1
+    cls_head: str = "smp_aux"
+    dropout: float = 0.4
+    deep_supervision: bool = False
+    lesion_guided: LesionGuidedConfig = field(default_factory=LesionGuidedConfig)
+    # Nạp trọng số Phase 1 vào student + teacher (Phase 2 warm-start).
+    warm_start: str | None = None
+    resume: str | None = None
+
+
+@dataclass
+class WeightingConfig:
+    type: str = "fixed"
+    alpha: float = 0.7  # trọng số nhánh segmentation khi type="fixed"
+
+
+@dataclass
+class LossConfig:
+    segmentation: str = "bce_dice"
+    classification: str = "bce_pos_weight"
+    weighting: WeightingConfig = field(default_factory=WeightingConfig)
+    # pos_weight = clamp(n_neg / n_pos, max=pos_weight_clamp); null = không chặn
+    pos_weight_clamp: float | None = 10.0
+    # Đếm nhãn từ train loader thay vì dùng hằng số của BHSD.
+    pos_weight_from_data: bool = False
+    focal_gamma: float = 2.0
+    # Hệ số phụ khi deep_supervision bật: loss = a*main + (1-a)*aux
+    deep_supervision_weight: float = 0.6
+
+
+@dataclass
+class SchedulerConfig:
+    type: str = "cosine_warmup"  # cosine_warmup | cosine_warm_restarts | none
+    warmup_epochs: int = 5
+    eta_min: float = 1e-6
+    t_0: int = 10  # cho cosine_warm_restarts
+    t_mult: int = 2
+
+
+@dataclass
+class OptimConfig:
+    name: str = "adam"
+    lr: float = 5e-4
+    weight_decay: float = 1e-5
+    grad_clip: float = 5.0
+    amp: bool = True
+    scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
+
+
+@dataclass
+class TrainConfig:
+    epochs: int = 100
+    batch_size: int = 8
+    mini_batch: int = 32  # batch hiệu dụng qua gradient accumulation
+    val_batch_size: int = 16
+    patience: int = 20
+    save_every: int = 10
+
+    @property
+    def accum_steps(self) -> int:
+        return max(1, self.mini_batch // self.batch_size)
+
+
+@dataclass
+class SSLConfig:
+    ema_decay: float = 0.999
+    lambda_u: float = 1.0
+    rampup_epochs: int = 5
+    fixmatch_tau: float = 0.8
+    consistency: str = "masked_bce"
+    batch_size_unlabeled: int = 4
+
+    # ── Nhánh self-training (sinh pseudo-label ngoại tuyến rồi huấn luyện lại) ──
+    pseudo_label_dir: str | None = None
+    # Bộ lọc ba mức: chấp nhận là DƯƠNG nếu max(prob) >= tau_pos, là ÂM nếu
+    # max(prob) < tau_neg, còn ở giữa thì loại vì không đủ chắc chắn.
+    pseudo_tau_pos: float = 0.8
+    pseudo_tau_neg: float = 0.2
+    pseudo_min_fg_pixels: int = 10
+    pseudo_include_negative: bool = True
+    pseudo_max_neg_ratio: float = 1.0
+    pseudo_cls_threshold: float = 0.5
+
+
+@dataclass
+class Config:
+    experiment: ExperimentConfig = field(default_factory=ExperimentConfig)
+    data: DataConfig = field(default_factory=DataConfig)
+    model: ModelConfig = field(default_factory=ModelConfig)
+    loss: LossConfig = field(default_factory=LossConfig)
+    optim: OptimConfig = field(default_factory=OptimConfig)
+    train: TrainConfig = field(default_factory=TrainConfig)
+    ssl: SSLConfig = field(default_factory=SSLConfig)
+
+    def validate(self) -> None:
+        _check(self.experiment.engine, ENGINES, "experiment.engine")
+        _check(self.model.arch, ARCHS, "model.arch")
+        _check(self.model.encoder, ENCODERS, "model.encoder")
+        _check(self.model.cls_head, CLS_HEADS, "model.cls_head")
+        _check(
+            self.model.lesion_guided.norm, ("batchnorm", "layernorm"),
+            "model.lesion_guided.norm",
+        )
+        _check(self.data.augmentation, AUGMENTATIONS, "data.augmentation")
+        _check(self.loss.segmentation, SEG_LOSSES, "loss.segmentation")
+        _check(self.loss.classification, CLS_LOSSES, "loss.classification")
+        _check(self.loss.weighting.type, WEIGHTINGS, "loss.weighting.type")
+        _check(self.ssl.consistency, CONSISTENCIES, "ssl.consistency")
+
+        if not self.data.windows:
+            raise ValueError("data.windows không được rỗng")
+        if self.train.mini_batch % self.train.batch_size != 0:
+            raise ValueError(
+                f"train.mini_batch ({self.train.mini_batch}) phải chia hết cho "
+                f"train.batch_size ({self.train.batch_size})"
+            )
+        if self.experiment.engine != "supervised" and not self.data.unlabeled_images:
+            raise ValueError(
+                f"engine '{self.experiment.engine}' cần data.unlabeled_images"
+            )
+        if self.model.cls_head == "none" and self.loss.classification != "none":
+            raise ValueError(
+                "model.cls_head='none' thì loss.classification cũng phải là 'none'"
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return _to_dict(self)
+
+
+def _check(value: str, allowed: tuple[str, ...], where: str) -> None:
+    if value not in allowed:
+        raise ValueError(f"{where}='{value}' không hợp lệ; phải thuộc {list(allowed)}")
+
+
+# ── Nạp YAML ──────────────────────────────────────────────────────────────
+def load_config(path: str | Path, overrides: list[str] | None = None) -> Config:
+    """Đọc YAML (kèm chuỗi kế thừa `_base_`) và trả về Config đã kiểm tra."""
+    raw = _load_with_bases(Path(path), seen=[])
+    for item in overrides or []:
+        _apply_override(raw, item)
+    cfg = _from_dict(Config, raw)
+    cfg.validate()
+    return cfg
+
+
+def _load_with_bases(path: Path, seen: list[Path]) -> dict[str, Any]:
+    path = path.resolve()
+    if path in seen:
+        chain = " -> ".join(p.name for p in [*seen, path])
+        raise ValueError(f"Vòng lặp _base_ trong config: {chain}")
+    if not path.exists():
+        raise FileNotFoundError(f"Không tìm thấy config: {path}")
+
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    base_ref = data.pop("_base_", None)
+    if base_ref is None:
+        return data
+
+    merged: dict[str, Any] = {}
+    for ref in [base_ref] if isinstance(base_ref, str) else base_ref:
+        merged = _deep_merge(merged, _load_with_bases(path.parent / ref, [*seen, path]))
+    return _deep_merge(merged, data)
+
+
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    out = copy.deepcopy(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def _apply_override(raw: dict[str, Any], item: str) -> None:
+    """Áp một override dạng `a.b.c=value`; value được parse như YAML."""
+    if "=" not in item:
+        raise ValueError(f"Override phải có dạng khóa=giá_trị, nhận được: {item!r}")
+    dotted, value = item.split("=", 1)
+    node = raw
+    parts = dotted.strip().split(".")
+    for part in parts[:-1]:
+        node = node.setdefault(part, {})
+        if not isinstance(node, dict):
+            raise ValueError(f"Override {item!r}: '{part}' không phải nhánh lồng nhau")
+    node[parts[-1]] = yaml.safe_load(value)
+
+
+def _from_dict(cls: type, data: dict[str, Any]) -> Any:
+    kwargs: dict[str, Any] = {}
+    known = {f.name: f for f in fields(cls)}
+    for key, value in data.items():
+        if key not in known:
+            raise ValueError(
+                f"Khóa lạ '{key}' cho {cls.__name__}; hợp lệ: {sorted(known)}"
+            )
+        target = known[key].type
+        if isinstance(value, dict) and is_dataclass(_resolve(target)):
+            kwargs[key] = _from_dict(_resolve(target), value)
+        else:
+            kwargs[key] = _coerce(value, target, f"{cls.__name__}.{key}")
+    return cls(**kwargs)
+
+
+def _coerce(value: Any, annotation: Any, where: str) -> Any:
+    """Ép giá trị về đúng kiểu khai báo của trường.
+
+    Cần thiết vì YAML 1.1 chỉ nhận dạng số mũ ở dạng đầy đủ: `1.0e-4` là số,
+    còn `1e-4` là *chuỗi*. Không ép kiểu thì `lr: 1e-4` sẽ lọt xuống tận
+    optimizer rồi mới lỗi, ở chỗ khó lần ra nguyên nhân.
+    """
+    if value is None or not isinstance(annotation, str):
+        return value
+
+    base = annotation.replace(" ", "").split("|")[0]
+    if base not in ("float", "int", "bool", "str"):
+        return value
+    if isinstance(value, bool) != (base == "bool"):
+        raise ValueError(f"{where}: cần kiểu {base}, nhận được {value!r}")
+    try:
+        return {"float": float, "int": int, "bool": bool, "str": str}[base](value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{where}: không ép được {value!r} về {base}") from exc
+
+
+def _resolve(annotation: Any) -> Any:
+    """Đổi annotation dạng chuỗi (do `from __future__ import annotations`) sang lớp."""
+    if isinstance(annotation, str):
+        return globals().get(annotation, annotation)
+    return annotation
+
+
+def _to_dict(obj: Any) -> Any:
+    if is_dataclass(obj):
+        return {f.name: _to_dict(getattr(obj, f.name)) for f in fields(obj)}
+    if isinstance(obj, list):
+        return [_to_dict(v) for v in obj]
+    return obj

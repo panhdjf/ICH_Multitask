@@ -1,0 +1,7 @@
+# Biến thể kênh của model_base.yaml: data.windows = [brain, subdural, bone].
+_base_: model_base.yaml
+experiment:
+  name: model_base_3ch_all
+  output_dir: ./runs/model_base_3ch_all
+data:
+  windows: [brain, subdural, bone]
