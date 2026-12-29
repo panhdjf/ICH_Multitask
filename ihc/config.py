@@ -6,9 +6,6 @@ theo từng khóa, không thay cả nhánh).
 
     cfg = load_config("configs/model_base.yaml")
     cfg = load_config("configs/base.yaml", overrides=["optim.lr=1e-4"])
-
-Giá trị mặc định của từng trường được đặt trùng với hành vi của code cũ trong
-`sl-segment/` và `code_ssl/`, để một config tối giản vẫn tái lập đúng bản gốc.
 """
 
 from __future__ import annotations
@@ -24,8 +21,8 @@ import yaml
 ARCHS = ("unet", "unetpp", "deeplabv3plus", "fpn")
 ENCODERS = ("resnet50", "resnext50_32x4d", "tu-wide_resnet50_2", "efficientnet-b4")
 CLS_HEADS = ("smp_aux", "pooled", "multiscale", "lesion_guided", "none")
-AUGMENTATIONS = ("none", "basic", "strong")
-SEG_LOSSES = ("dice", "bce_dice", "focal_dice")
+AUGMENTATIONS = ("none", "basic", "strong", "ct_strong")
+SEG_LOSSES = ("dice", "bce_dice", "focal_dice", "bce_tversky")
 CLS_LOSSES = ("bce_pos_weight", "class_balanced_focal", "none")
 WEIGHTINGS = ("fixed", "uncertainty")
 CONSISTENCIES = ("masked_bce", "mse")
@@ -69,6 +66,8 @@ class DataConfig:
     # lần số đó slice nền lấy ngẫu nhiên (BHSDDataset cũ: 1114 fg + 557 bg).
     only_foreground: bool = True
     bg_keep_ratio: float = 0.5
+    bg_resample_each_epoch: bool = False
+    cutmix_prob: float = 0.0
 
     # Tỉ lệ volume dùng làm dữ liệu có nhãn (thí nghiệm ít nhãn).
     # Cắt ở mức volume, không ở mức lát, để tránh rò rỉ giữa train và val.
@@ -96,6 +95,7 @@ class LesionGuidedConfig:
     attention_floor: bool = False   # A' = 0.5 + 0.5*A thay vì A thuần
     norm: str = "batchnorm"         # "batchnorm" | "layernorm"
     multiscale: bool = False        # pool attention trên 3 tầng cuối thay vì 1
+    detach_attention: bool = False
 
 
 @dataclass
@@ -103,6 +103,7 @@ class ModelConfig:
     arch: str = "unetpp"
     encoder: str = "tu-wide_resnet50_2"
     encoder_weights: str | None = "imagenet"
+    encoder_drop_path: float = 0.0
     seg_classes: int = 1
     cls_head: str = "smp_aux"
     dropout: float = 0.4
@@ -131,12 +132,16 @@ class LossConfig:
     focal_gamma: float = 2.0
     # Hệ số phụ khi deep_supervision bật: loss = a*main + (1-a)*aux
     deep_supervision_weight: float = 0.6
+    tversky_alpha: float = 0.3
+    tversky_beta: float = 0.7
+    dice_empty_smooth: float | None = None
 
 
 @dataclass
 class SchedulerConfig:
     type: str = "cosine_warmup"  # cosine_warmup | cosine_warm_restarts | none
     warmup_epochs: int = 5
+    warmup_first_epoch: bool = False
     eta_min: float = 1e-6
     t_0: int = 10  # cho cosine_warm_restarts
     t_mult: int = 2
@@ -147,6 +152,8 @@ class OptimConfig:
     name: str = "adam"
     lr: float = 5e-4
     weight_decay: float = 1e-5
+    no_decay_norm_bias: bool = False
+    encoder_lr_scale: float = 1.0
     grad_clip: float = 5.0
     amp: bool = True
     scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
@@ -160,6 +167,7 @@ class TrainConfig:
     val_batch_size: int = 16
     patience: int = 20
     save_every: int = 10
+    select_f1_weight: float = 0.5
 
     @property
     def accum_steps(self) -> int:
@@ -214,6 +222,37 @@ class Config:
 
         if not self.data.windows:
             raise ValueError("data.windows không được rỗng")
+        if not 0.0 <= self.data.cutmix_prob <= 1.0:
+            raise ValueError(f"data.cutmix_prob phải trong [0, 1], nhận {self.data.cutmix_prob}")
+        if self.data.cutmix_prob > 0 and (
+            self.loss.classification == "class_balanced_focal" or self.loss.pos_weight_from_data
+        ):
+            raise ValueError(
+                "data.cutmix_prob cần loss.classification='bce_pos_weight' "
+                "và loss.pos_weight_from_data=false"
+            )
+        if not 0.0 <= self.model.encoder_drop_path < 1.0:
+            raise ValueError(
+                f"model.encoder_drop_path phải trong [0, 1), nhận {self.model.encoder_drop_path}"
+            )
+        if self.model.encoder_drop_path > 0 and not self.model.encoder.startswith("tu-"):
+            raise ValueError("model.encoder_drop_path chỉ hỗ trợ encoder 'tu-*'")
+        if self.loss.dice_empty_smooth is not None:
+            if self.loss.dice_empty_smooth <= 0:
+                raise ValueError("loss.dice_empty_smooth phải > 0")
+            if self.loss.segmentation not in ("bce_dice", "bce_tversky"):
+                raise ValueError(
+                    "loss.dice_empty_smooth chỉ hỗ trợ loss.segmentation "
+                    "'bce_dice' hoặc 'bce_tversky'"
+                )
+        if self.optim.encoder_lr_scale <= 0:
+            raise ValueError(
+                f"optim.encoder_lr_scale phải > 0, nhận {self.optim.encoder_lr_scale}"
+            )
+        if not 0.0 <= self.train.select_f1_weight <= 1.0:
+            raise ValueError(
+                f"train.select_f1_weight phải trong [0, 1], nhận {self.train.select_f1_weight}"
+            )
         if self.train.mini_batch % self.train.batch_size != 0:
             raise ValueError(
                 f"train.mini_batch ({self.train.mini_batch}) phải chia hết cho "

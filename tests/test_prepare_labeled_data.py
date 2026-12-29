@@ -289,9 +289,7 @@ def test_labeled_and_unlabeled_scripts_agree_on_orientation(fake_nnunet, tmp_pat
     """Pha 2 ghép dữ liệu có nhãn với không nhãn; lệch hướng là sai âm thầm.
 
     ``nibabel.get_fdata()`` trả ``(x,y,z)`` còn ``SimpleITK`` trả ``(z,y,x)``, nên
-    lát của nibabel **là transpose** của lát SimpleITK. Bản gốc
-    ``code_ssl/prepare_unlabeled_data.py`` dùng nibabel còn ``preprocess.py``
-    (dữ liệu có nhãn) dùng SimpleITK — hai nhánh lệch nhau.
+    lát của nibabel **là transpose** của lát SimpleITK.
     """
     from scripts.prepare_unlabeled_data import convert
 

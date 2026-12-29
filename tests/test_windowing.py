@@ -75,12 +75,3 @@ def test_jitter_perturbs_within_bounds(hu_slice):
     assert jittered.shape == plain.shape
     assert jittered.min() >= 0.0 and jittered.max() <= 1.0 + FLOAT32_SLACK
     assert not np.allclose(jittered, plain)
-
-
-def test_matches_old_implementation(hu_slice, old_sl):
-    """Tương đương bit-for-bit với `sl-segment/data_ids.py:apply_window`."""
-    for width, level in WINDOW_PRESETS.values():
-        np.testing.assert_array_equal(
-            apply_window(hu_slice, width, level),
-            old_sl.data.apply_window(hu_slice, width, level),
-        )

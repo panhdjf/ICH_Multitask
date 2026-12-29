@@ -7,61 +7,18 @@ trong dải hợp lý, mask nhận giá trị 0..5 (0 = nền, 1..5 = 5 phân nh
 
 from __future__ import annotations
 
-import importlib.util
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
-OLD_SL = REPO.parent / "sl-segment"
-OLD_SSL = REPO.parent / "code_ssl"
 
 if str(REPO) not in sys.path:  # cho phép `import ihc` mà không cần cài đặt
     sys.path.insert(0, str(REPO))
 
 HU_MIN, HU_MAX = -1000.0, 2000.0
-
-
-def _load_old_module(path: Path, alias: str):
-    """Nạp một module của code cũ theo đường dẫn, dưới một tên riêng.
-
-    Không dùng `sys.path` được: `sl-segment/` và `code_ssl/` có trùng tên module
-    (`loss.py`, `model.py`, `metrics.py`) nhưng nội dung khác nhau — chẳng hạn
-    `FocalLoss` chỉ có ở bản `sl-segment`. Nếu để cả hai thư mục trên `sys.path`
-    thì thư mục nào đứng trước sẽ che thư mục kia, và kết quả test phụ thuộc vào
-    thứ tự chạy.
-    """
-    spec = importlib.util.spec_from_file_location(alias, path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[alias] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-@pytest.fixture(scope="session")
-def old_sl():
-    """Các module của `sl-segment/` — nhánh supervised, Phase 1 của bài báo."""
-    return SimpleNamespace(
-        loss=_load_old_module(OLD_SL / "loss.py", "old_sl_loss"),
-        model=_load_old_module(OLD_SL / "model.py", "old_sl_model"),
-        metrics=_load_old_module(OLD_SL / "metrics.py", "old_sl_metrics"),
-        data=_load_old_module(OLD_SL / "data_ids.py", "old_sl_data_ids"),
-    )
-
-
-@pytest.fixture(scope="session")
-def old_ssl():
-    """Các module của `code_ssl/` — nhánh semi-supervised."""
-    return SimpleNamespace(
-        loss=_load_old_module(OLD_SSL / "loss.py", "old_ssl_loss"),
-        model=_load_old_module(OLD_SSL / "model.py", "old_ssl_model"),
-        metrics=_load_old_module(OLD_SSL / "metrics.py", "old_ssl_metrics"),
-        data=_load_old_module(OLD_SSL / "data_ssl.py", "old_ssl_data"),
-        ema=_load_old_module(OLD_SSL / "ema.py", "old_ssl_ema"),
-    )
 
 
 def _make_slice(rng: np.random.Generator, size: int, foreground: bool):

@@ -30,12 +30,14 @@ def build_labeled_datasets(cfg: Config):
         windows=d.windows,
         num_classes_cls=d.num_classes_cls,
         img_size=d.img_size,
-        transform=build_transform(d.augmentation, d.img_size, mode="train"),
+        transform=build_transform(d.augmentation, d.img_size, mode="train", windows=d.windows),
         only_foreground=d.only_foreground,
         bg_keep_ratio=d.bg_keep_ratio,
         window_jitter=d.window_jitter,
         labeled_ratio=d.labeled_ratio,
         split_seed=d.split_seed,
+        bg_resample_seed=cfg.experiment.seed if d.bg_resample_each_epoch else None,
+        cutmix_prob=d.cutmix_prob,
     )
     val_ds = BHSDLabeledDataset(
         image_dir=_path(d.root, d.val_images),
@@ -43,7 +45,7 @@ def build_labeled_datasets(cfg: Config):
         windows=d.windows,
         num_classes_cls=d.num_classes_cls,
         img_size=d.img_size,
-        transform=build_transform(d.augmentation, d.img_size, mode="eval"),
+        transform=build_transform(d.augmentation, d.img_size, mode="eval", windows=d.windows),
         only_foreground=False,
         window_jitter=False,
     )

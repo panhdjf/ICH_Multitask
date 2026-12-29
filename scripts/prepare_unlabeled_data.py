@@ -8,9 +8,8 @@
 ``data.windows`` trong config và được áp lúc nạp dữ liệu, nên đổi cấu hình cửa sổ
 không phải sinh lại toàn bộ dữ liệu. Đây cũng là cách dữ liệu có nhãn được lưu.
 
-Port từ ``code_ssl/prepare_unlabeled_data.py``, với **một thay đổi có chủ đích**:
-bản gốc dùng ``nibabel``, bản này dùng ``SimpleITK`` để cùng hướng ảnh với dữ
-liệu có nhãn. Xem docstring của :func:`convert` và ``ihc/data/preprocessing.py``.
+Dùng ``SimpleITK`` để cùng hướng ảnh với dữ liệu có nhãn.
+Xem docstring của :func:`convert` và ``ihc/data/preprocessing.py``.
 """
 
 from __future__ import annotations
@@ -46,9 +45,8 @@ def parse_args(argv=None) -> argparse.Namespace:
 def convert(input_dir: str, output_dir: str, min_nonzero_ratio: float = 0.0) -> int:
     """Cắt các volume trong ``input_dir`` thành lát 2D ``.npy``.
 
-    **Dùng SimpleITK, không phải nibabel** — dù bản gốc
-    ``code_ssl/prepare_unlabeled_data.py`` dùng nibabel. Lý do đã kiểm chứng
-    bằng thực nghiệm trên volume thật::
+    **Dùng SimpleITK, không phải nibabel.** Lý do đã kiểm chứng bằng
+    thực nghiệm trên volume thật::
 
         SimpleITK: GetArrayFromImage(...)     -> (z, y, x), lát = arr[k]
         nibabel  : get_fdata()                -> (x, y, z), lát = arr[:, :, k]

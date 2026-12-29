@@ -1,5 +1,5 @@
-# Biến thể kênh của model_lesion_guided.yaml: data.windows = [bone].
-_base_: model_lesion_guided.yaml
+# Biến thể kênh của model_lesion_guided_seg_focus.yaml: data.windows = [bone].
+_base_: model_lesion_guided_seg_focus.yaml
 experiment:
   name: model_lesion_guided_1ch_bone
   output_dir: ./runs/model_lesion_guided_1ch_bone

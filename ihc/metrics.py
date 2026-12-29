@@ -61,7 +61,7 @@ def multilabel_f1(y_true: np.ndarray, y_prob: np.ndarray, threshold: float = 0.5
     )
 
 
-def overall_score(dice: float, iou: float, f1_macro: float) -> float:
+def overall_score(dice: float, iou: float, f1_macro: float, f1_weight: float = 0.5) -> float:
     """Điểm tổng hợp dùng để chọn checkpoint tốt nhất và dừng sớm.
     """
-    return ((dice + iou) / 2 + f1_macro) / 2
+    return (1 - f1_weight) * ((dice + iou) / 2) + f1_weight * f1_macro

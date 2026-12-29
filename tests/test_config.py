@@ -125,7 +125,7 @@ def test_defaults_match_old_code():
     assert cfg.loss.weighting.alpha == 0.7  # ALPHA
     assert cfg.optim.scheduler.warmup_epochs == 5   # WARMUP_EPOCHS
     assert cfg.data.bg_keep_ratio == 0.5   # bg_keep_ratio trong BHSDDataset
-    # train_ssl.py: tau=0.8, lambda_u=1.0, rampup=5, ema=0.999
+    # tau=0.8, lambda_u=1.0, rampup=5, ema=0.999
     assert (cfg.ssl.fixmatch_tau, cfg.ssl.lambda_u) == (0.8, 1.0)
     assert (cfg.ssl.rampup_epochs, cfg.ssl.ema_decay) == (5, 0.999)
 

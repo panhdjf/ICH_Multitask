@@ -51,6 +51,8 @@ class MultiTaskSegModel(nn.Module):
         lesion_guided_attention_floor: bool = False,
         lesion_guided_norm: str = "batchnorm",
         lesion_guided_multiscale: bool = False,
+        lesion_guided_detach_attention: bool = False,
+        encoder_drop_path: float = 0.0,
     ):
         super().__init__()
         if arch not in ARCHITECTURES:
@@ -77,6 +79,7 @@ class MultiTaskSegModel(nn.Module):
             classes=seg_classes,
             activation=None,
             aux_params=aux_params,
+            **({"drop_path_rate": encoder_drop_path} if encoder_drop_path > 0 else {}),
         )
 
         self.cls_head = build_cls_head(
@@ -88,6 +91,7 @@ class MultiTaskSegModel(nn.Module):
             lesion_guided_attention_floor=lesion_guided_attention_floor,
             lesion_guided_norm=lesion_guided_norm,
             lesion_guided_multiscale=lesion_guided_multiscale,
+            lesion_guided_detach_attention=lesion_guided_detach_attention,
         )
 
         self._aux_cache: dict[str, torch.Tensor] = {}

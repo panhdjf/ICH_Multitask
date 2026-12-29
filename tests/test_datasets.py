@@ -214,3 +214,10 @@ def test_appearance_transform_stays_in_range():
     for _ in range(20):
         out = tf(torch.rand(2, 32, 32))
         assert out.min() >= 0.0 and out.max() <= 1.0
+
+
+def test_unlabeled_dataset_channels_follow_windows(fake_bhsd, img_size):
+    folder = str(fake_bhsd / "unlabeled2D" / "ct_2d")
+    for windows in (["brain", "subdural"], ["brain", "subdural", "subdural_2"]):
+        dataset = BHSDUnlabeledDataset(folder, windows=windows, img_size=img_size)
+        assert dataset[0]["image_teacher"].shape[0] == len(windows)

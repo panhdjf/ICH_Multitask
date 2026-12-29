@@ -24,7 +24,7 @@ class MaskedBCEConsistency(nn.Module):
     Pseudo-label là ``1[p_ij > 0.5]``. Loss là trung bình BCE trên các điểm được
     giữ; nếu không điểm nào đạt ngưỡng thì trả về 0.
 
-    Port từ ``code_ssl/train_ssl.py:392-408``, ``τ = 0,8`` như bài báo.
+    ``τ = 0,8`` như bài báo.
     """
 
     def __init__(self, tau: float = 0.8):
@@ -59,8 +59,7 @@ class MaskedBCEConsistency(nn.Module):
 class MSEConsistency(nn.Module):
     """Nhất quán MSE trên xác suất — bản Mean Teacher nguyên gốc.
 
-    Port từ ``code_ssl/ssl_loss.py``. Không lọc theo độ chắc chắn nên mọi điểm
-    ảnh đều đóng góp, kể cả những chỗ teacher còn lưỡng lự.
+    Không lọc theo độ chắc chắn nên mọi điểm ảnh đều đóng góp, kể cả những chỗ teacher còn lưỡng lự.
     """
 
     def forward(
@@ -83,7 +82,7 @@ def build_consistency_loss(name: str, tau: float = 0.8) -> nn.Module:
 def rampup_weight(step: int, steps_per_epoch: int, rampup_epochs: int, lambda_u: float) -> float:
     """Tăng tuyến tính trọng số không giám sát từ 0 lên ``lambda_u``.
 
-    Tính theo **bước** chứ không theo epoch (``train_ssl.py:412-414``), nên
+    Tính theo **bước** chứ không theo epoch, nên
     trọng số tăng mượt trong epoch chứ không nhảy bậc. Pseudo-label ở giai đoạn
     đầu còn nhiễu; ramp-up tránh để chúng phá hỏng mục tiêu có giám sát.
     """

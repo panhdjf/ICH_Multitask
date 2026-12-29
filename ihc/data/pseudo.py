@@ -91,6 +91,8 @@ class BHSDPseudoLabeledDataset(Dataset):
         stem = name[:-4] if name.endswith(".npy") else name
 
         hu = np.load(os.path.join(self.image_dir, name)).astype(np.float32)
+        if hasattr(self.transform, "augment_hu"):
+            hu = self.transform.augment_hu(hu)
         image = torch.from_numpy(stack_windows(hu, self.windows)).float()
 
         mask_path = os.path.join(self.pseudo_mask_dir, f"{stem}_seg.npy")

@@ -125,11 +125,9 @@ của lát khác mà **không có gì báo lỗi**. Hai chi tiết giữ cho nó
 | `nibabel.get_fdata` | `(x, y, z)` | `arr[:, :, k]` |
 
 Giá trị giống hệt nhau, nhưng **lát của nibabel là transpose của lát SimpleITK**.
-Bản gốc `code_ssl/prepare_unlabeled_data.py` dùng nibabel còn `preprocess.py`
-(dữ liệu có nhãn) dùng SimpleITK. Trộn hai nhánh thì ảnh không nhãn của Pha 2
+Trộn hai thư viện thì ảnh không nhãn của Pha 2
 lệch hướng giải phẫu so với ảnh có nhãn, và Mean Teacher học ràng buộc nhất quán
-trên đúng chỗ lệch đó. Nay cả hai script dùng SimpleITK; `nibabel` đã gỡ khỏi
-phụ thuộc để không ai vô tình dùng lại.
+trên đúng chỗ lệch đó. Cả hai script tiền xử lý đều dùng SimpleITK.
 
 Test: `test_labeled_and_unlabeled_scripts_agree_on_orientation`.
 
@@ -161,7 +159,7 @@ Chạy ngày 03-04/09/2026, Ubuntu, 3× RTX 5090 32GB, driver 590.48 (CUDA 13.1)
 |---|---|
 | `torch` | `2.13.0+cu130`, `arch_list` có `sm_120`, kernel chạy thật |
 | `torchvision` | `0.28.0+cu130` |
-| Bộ test | **236 passed**, ~1,6 phút (gồm cả test tương đương bit-for-bit với code cũ) |
+| Bộ test | **236 passed**, ~1,6 phút |
 | Lát train sinh ra | 3.177 (1.114 có tổn thương / 2.063 nền) từ 96 volume |
 | Lát test sinh ra | 3.227 (1.254 có tổn thương / 1.973 nền) từ 96 volume |
 | Lát không nhãn sinh ra | **18.969** từ 562 volume `anybleed` (9,4 GB) |

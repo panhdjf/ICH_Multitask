@@ -85,6 +85,7 @@ def _report(metrics: dict) -> None:
     print(f"  IoU  : {metrics['iou']:.4f}")
     print("\n── Classification ──")
     print(f"  F1 macro : {metrics['f1_macro']:.4f}")
+    print(f"  F1 macro (không gating): {metrics['f1_macro_ungated']:.4f}")
     print(f"  F1 micro : {metrics['f1_micro']:.4f}")
     print(f"  AUC macro: {metrics['auc_macro']:.4f}")
 

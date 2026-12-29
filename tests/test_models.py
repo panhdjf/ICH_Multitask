@@ -252,7 +252,7 @@ def test_warm_start_skips_classification_head(tmp_path):
 
 
 def test_channel_mismatch_gives_actionable_error(tmp_path):
-    """Lỗi thật của code cũ: Phase 1 hai kênh, train_ssl.py cố định ba kênh."""
+    """Checkpoint Phase 1 hai kênh không nạp được vào mô hình ba kênh."""
     phase1 = _model(in_channels=2)
     path = tmp_path / "2c.pth"
     torch.save({"model_state_dict": phase1.state_dict()}, path)

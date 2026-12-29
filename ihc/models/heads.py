@@ -64,12 +64,14 @@ class LesionGuidedClsHead(nn.Module):
         attention_floor: bool = True,
         norm: str = "layernorm",
         multiscale: bool = True,
+        detach_attention: bool = False,
     ):
         super().__init__()
         self.attention = nn.Conv2d(seg_channels, 1, kernel_size=1)
         self.pool = nn.AdaptiveAvgPool2d(1)
         self.attention_floor = attention_floor
         self.multiscale = multiscale
+        self.detach_attention = detach_attention
 
         channels = in_channels if isinstance(in_channels, list) else [in_channels]
         total = sum(channels)
@@ -100,6 +102,8 @@ class LesionGuidedClsHead(nn.Module):
         return self.pool(feature * attention).flatten(1)
 
     def forward(self, features: list[torch.Tensor], seg_logits: torch.Tensor) -> torch.Tensor:
+        if self.detach_attention:
+            seg_logits = seg_logits.detach()
         attention = torch.sigmoid(self.attention(seg_logits))  # (B,1,H,W)
         if self.attention_floor:
             attention = 0.5 + 0.5 * attention
@@ -118,6 +122,7 @@ def build_cls_head(
     lesion_guided_attention_floor: bool = False,
     lesion_guided_norm: str = "batchnorm",
     lesion_guided_multiscale: bool = False,
+    lesion_guided_detach_attention: bool = False,
 ) -> nn.Module | None:
     """Dựng đầu phân loại; trả về ``None`` cho ``smp_aux`` và ``none``.
 
@@ -137,5 +142,6 @@ def build_cls_head(
             attention_floor=lesion_guided_attention_floor,
             norm=lesion_guided_norm,
             multiscale=lesion_guided_multiscale,
+            detach_attention=lesion_guided_detach_attention,
         )
     raise ValueError(f"model.cls_head='{name}' không hợp lệ")

@@ -1,0 +1,14 @@
+_base_: model_lesion_guided_seg_focus.yaml
+
+experiment:
+  name: model_lesion_guided_cls_focus
+  seed: 0
+  output_dir: ./runs/model_lesion_guided_cls_focus
+
+loss:
+  weighting:
+    alpha: 0.382353
+
+optim:
+  encoder_lr_scale: 0.2
+  grad_clip: 2.941176

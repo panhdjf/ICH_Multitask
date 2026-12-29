@@ -32,7 +32,8 @@ def test_every_config_loads_and_validates(path):
 @pytest.mark.parametrize("path", ALL_CONFIGS, ids=lambda p: p.stem)
 def test_every_config_builds_a_working_model(path):
     """Dựng mô hình thật với bộ mã hoá nhẹ và chạy thử một lượt truyền xuôi."""
-    cfg = load_config(path, overrides=["model.encoder=resnet50", "model.encoder_weights=null"])
+    cfg = load_config(path, overrides=["model.encoder=resnet50", "model.encoder_weights=null",
+                                       "model.encoder_drop_path=0"])
     model = build_model(cfg).eval()
 
     output = model(torch.randn(2, cfg.data.in_channels, 64, 64))
@@ -68,34 +69,59 @@ def test_phase2_from_base_config_matches_reported_setup():
 
 
 @pytest.mark.parametrize(
-    "phase2_name",
-    ["phase2_meanteacher_from_base", "phase2_meanteacher_from_lesion_guided"],
+    ("phase1_name", "phase2_name"),
+    [
+        ("model_base", "phase2_meanteacher_from_base"),
+        ("model_lesion_guided_seg_focus", "phase2_meanteacher_from_lesion_guided"),
+    ],
 )
-def test_phase2_uses_same_windows_as_its_phase1_model(phase2_name):
+def test_phase2_uses_same_windows_as_its_phase1_model(phase1_name, phase2_name):
     """Lỗi thật của code cũ: Pha 1 hai kênh còn Pha 2 cố định ba kênh."""
-    model_name = phase2_name.removeprefix("phase2_meanteacher_from_")
-    phase1 = load_config(CONFIG_DIR / f"model_{model_name}.yaml")
+    phase1 = load_config(CONFIG_DIR / f"{phase1_name}.yaml")
     phase2 = load_config(CONFIG_DIR / f"{phase2_name}.yaml")
     assert phase1.data.windows == phase2.data.windows
     assert phase1.data.in_channels == phase2.data.in_channels
+    assert Path(phase2.model.warm_start).parent == Path(phase1.experiment.output_dir)
 
 
-def test_lesion_guided_config_enables_all_three_paper_components():
-    cfg = load_config(CONFIG_DIR / "model_lesion_guided.yaml")
+def test_lesion_guided_seg_focus_config():
+    cfg = load_config(CONFIG_DIR / "model_lesion_guided_seg_focus.yaml")
     assert cfg.model.cls_head == "lesion_guided"
-    assert cfg.loss.weighting.type == "uncertainty"
-    assert cfg.loss.classification == "class_balanced_focal"
-    assert cfg.loss.segmentation == "dice"
-    assert cfg.loss.pos_weight_clamp is None
-    # Ba sửa đổi giúp head học ổn định hơn — xem model_lesion_guided.yaml.
-    assert cfg.model.lesion_guided.attention_floor is True
-    assert cfg.model.lesion_guided.norm == "layernorm"
-    assert cfg.model.lesion_guided.multiscale is True
+    head = cfg.model.lesion_guided
+    assert (head.attention_floor, head.norm, head.multiscale, head.detach_attention) == (True, "layernorm", True, True)
+    assert cfg.model.encoder_drop_path == 0.2
+    data = cfg.data
+    assert (data.augmentation, data.cutmix_prob, data.window_jitter) == ("ct_strong", 0.5, True)
+    assert (data.bg_resample_each_epoch, data.bg_keep_ratio) == (True, 0.5)
+    loss = cfg.loss
+    assert (loss.segmentation, loss.tversky_alpha, loss.tversky_beta) == ("bce_tversky", 0.3, 0.7)
+    assert (loss.dice_empty_smooth, loss.classification, loss.pos_weight_clamp) == (100.0, "bce_pos_weight", 10.0)
+    assert (loss.weighting.type, loss.weighting.alpha) == ("fixed", 0.65)
+    optim = cfg.optim
+    assert (optim.name, optim.lr, optim.weight_decay, optim.no_decay_norm_bias) == ("adamw", 5e-4, 0.05, True)
+    assert (optim.scheduler.warmup_epochs, optim.scheduler.warmup_first_epoch) == (4, True)
+    train = cfg.train
+    assert (train.epochs, train.patience, train.batch_size, train.mini_batch) == (60, 60, 8, 32)
+    assert train.select_f1_weight == 0.7
+
+
+def test_lesion_guided_cls_focus_config():
+    base = load_config(CONFIG_DIR / "model_lesion_guided_seg_focus.yaml")
+    cfg = load_config(CONFIG_DIR / "model_lesion_guided_cls_focus.yaml")
+    assert (base.experiment.seed, cfg.experiment.seed) == (1, 0)
+    assert (base.optim.encoder_lr_scale, cfg.optim.encoder_lr_scale) == (1.0, 0.2)
+    alpha = cfg.loss.weighting.alpha
+    assert (1 - alpha) / alpha == pytest.approx(3 * 0.35 / 0.65, rel=1e-3)
+    assert cfg.optim.grad_clip / alpha == pytest.approx(base.optim.grad_clip / 0.65, rel=1e-3)
+    cfg.optim.encoder_lr_scale, cfg.optim.grad_clip = 1.0, base.optim.grad_clip
+    cfg.loss.weighting.alpha = base.loss.weighting.alpha
+    for section in ("data", "model", "loss", "optim", "train"):
+        assert getattr(cfg, section) == getattr(base, section)
 
 
 def test_lesion_guided_bcedice_fixed_only_changes_loss():
     """Biến thể loss chỉ được đổi mục `loss`, head/optim/train giữ nguyên."""
-    base = load_config(CONFIG_DIR / "model_lesion_guided.yaml").to_dict()
+    base = load_config(CONFIG_DIR / "model_lesion_guided_seg_focus.yaml").to_dict()
     variant = load_config(CONFIG_DIR / "model_lesion_guided_bcedice_fixed.yaml").to_dict()
     for section in ("model", "optim", "train", "data"):
         assert variant[section] == base[section], (
@@ -121,10 +147,13 @@ def test_channel_variants_cover_all_seven_combinations(model_name, suffix, expec
     assert cfg.data.windows == expected
 
 
-@pytest.mark.parametrize("model_name", ["model_base", "model_lesion_guided"])
-def test_channel_variants_differ_from_their_model_in_data_only(model_name):
+@pytest.mark.parametrize(
+    ("model_name", "baseline_name"),
+    [("model_base", "model_base"), ("model_lesion_guided", "model_lesion_guided_seg_focus")],
+)
+def test_channel_variants_differ_from_their_model_in_data_only(model_name, baseline_name):
     """Biến thể kênh chỉ được đổi `data.windows`, mọi thứ khác giữ nguyên."""
-    baseline = load_config(CONFIG_DIR / f"{model_name}.yaml").to_dict()
+    baseline = load_config(CONFIG_DIR / f"{baseline_name}.yaml").to_dict()
 
     for path in CONFIG_DIR.glob(f"{model_name}_*ch_*.yaml"):
         variant = load_config(path).to_dict()

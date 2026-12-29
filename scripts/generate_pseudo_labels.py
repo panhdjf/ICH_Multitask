@@ -12,7 +12,6 @@ Bộ lọc ba mức trên xác suất segmentation lớn nhất của mỗi lát
 * còn lại               → **loại**, vì mô hình chưa đủ chắc chắn
 
 Kết quả ghi vào ``<pseudo_label_dir>/mask_2d/<stem>_seg.npy`` cùng ``meta.json``.
-Port từ ``code_ssl/generate_pseudo_labels.py``.
 """
 
 from __future__ import annotations

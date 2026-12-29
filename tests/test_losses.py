@@ -86,7 +86,7 @@ def test_unknown_segmentation_loss_rejected():
 
 # ── Classification ───────────────────────────────────────────────────────
 def test_class_weights_match_old_hardcoded_values():
-    """`neg/pos` chặn ở 10 — đúng như `loss.py:47-53` của code cũ."""
+    """`neg/pos` chặn ở 10."""
     weights = class_weights(torch.tensor(BHSD_POS_COUNT), torch.tensor(BHSD_NEG_COUNT))
     expected = torch.clamp(
         torch.tensor(BHSD_NEG_COUNT) / (torch.tensor(BHSD_POS_COUNT) + 1e-6), max=10.0

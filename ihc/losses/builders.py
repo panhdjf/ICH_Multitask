@@ -94,7 +94,11 @@ def build_criteria(cfg: Config, device="cpu", train_loader=None) -> Criteria:
         neg = torch.tensor(BHSD_NEG_COUNT)
 
     criteria = Criteria(
-        segmentation=build_segmentation_loss(cfg.loss.segmentation, cfg.loss.focal_gamma),
+        segmentation=build_segmentation_loss(
+            cfg.loss.segmentation, cfg.loss.focal_gamma,
+            tversky_alpha=cfg.loss.tversky_alpha, tversky_beta=cfg.loss.tversky_beta,
+            dice_empty_smooth=cfg.loss.dice_empty_smooth,
+        ),
         classification=build_classification_loss(
             cfg.loss.classification, pos, neg,
             clamp_max=cfg.loss.pos_weight_clamp, gamma=cfg.loss.focal_gamma,

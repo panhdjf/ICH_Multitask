@@ -12,22 +12,30 @@ class WarmupScheduler:
     """Hâm nóng tuyến tính ``warmup_epochs`` epoch, sau đó nhường cho lịch nền.
 
     Học suất trong giai đoạn hâm nóng là ``base_lr · epoch / warmup_epochs``.
+    Với ``from_first_epoch``, epoch ``e`` dùng ``base_lr · (e - 0,5) / warmup_epochs``.
     Gọi ``step()`` một lần sau mỗi epoch.
     """
 
-    def __init__(self, optimizer, warmup_epochs: int, base_scheduler, base_lr: float):
+    def __init__(self, optimizer, warmup_epochs: int, base_scheduler, base_lr: float,
+                 from_first_epoch: bool = False):
         self.optimizer = optimizer
         self.warmup_epochs = warmup_epochs
         self.base_scheduler = base_scheduler
         self.base_lr = base_lr
         self.current_epoch = 0
+        self.offset = 0.5 if from_first_epoch and warmup_epochs > 0 else 0.0
+        if self.offset:
+            self._warm()
+
+    def _warm(self) -> None:
+        factor = min(1.0, (self.current_epoch + self.offset) / self.warmup_epochs)
+        for group in self.optimizer.param_groups:
+            group["lr"] = group.get("initial_lr", self.base_lr) * factor
 
     def step(self) -> None:
         self.current_epoch += 1
         if self.current_epoch <= self.warmup_epochs:
-            lr = self.base_lr * self.current_epoch / self.warmup_epochs
-            for group in self.optimizer.param_groups:
-                group["lr"] = lr
+            self._warm()
         else:
             self.base_scheduler.step()
 
@@ -72,7 +80,7 @@ def build_scheduler(optimizer, cfg: SchedulerConfig, base_lr: float, epochs: int
         cosine = optim.lr_scheduler.CosineAnnealingLR(
             optimizer, T_max=max(1, epochs - cfg.warmup_epochs), eta_min=cfg.eta_min
         )
-        return WarmupScheduler(optimizer, cfg.warmup_epochs, cosine, base_lr)
+        return WarmupScheduler(optimizer, cfg.warmup_epochs, cosine, base_lr, cfg.warmup_first_epoch)
 
     if cfg.type == "cosine_warm_restarts":
         return optim.lr_scheduler.CosineAnnealingWarmRestarts(

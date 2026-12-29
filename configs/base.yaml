@@ -1,5 +1,4 @@
 # Cấu hình gốc — mọi config khác kế thừa file này qua `_base_: base.yaml`.
-# Giá trị ở đây trùng với hành vi mặc định của code cũ trong sl-segment/.
 # Xem ihc/config.py để biết đầy đủ các trường và giá trị hợp lệ.
 
 experiment:
@@ -27,15 +26,18 @@ data:
   num_classes_cls: 5
   only_foreground: true       # chỉ áp dụng cho tập train
   bg_keep_ratio: 0.5
+  bg_resample_each_epoch: false
+  cutmix_prob: 0.0
   labeled_ratio: 1.0          # tỉ lệ volume có nhãn (thí nghiệm ít nhãn)
   split_seed: 42
-  augmentation: basic         # none | basic | strong
+  augmentation: basic         # none | basic | strong | ct_strong
   num_workers: 2
 
 model:
   arch: unetpp
   encoder: tu-wide_resnet50_2
   encoder_weights: imagenet
+  encoder_drop_path: 0.0
   seg_classes: 1
   cls_head: smp_aux           # smp_aux | pooled | multiscale | lesion_guided | none
   dropout: 0.4
@@ -44,7 +46,7 @@ model:
   resume: null
 
 loss:
-  segmentation: bce_dice      # dice | bce_dice | focal_dice
+  segmentation: bce_dice      # dice | bce_dice | focal_dice | bce_tversky
   classification: bce_pos_weight
   weighting:
     type: fixed               # fixed | uncertainty
@@ -53,16 +55,22 @@ loss:
   pos_weight_from_data: false
   focal_gamma: 2.0
   deep_supervision_weight: 0.6
+  tversky_alpha: 0.3
+  tversky_beta: 0.7
+  dice_empty_smooth: null
 
 optim:
   name: adam
   lr: 5.0e-4
   weight_decay: 1.0e-5
+  no_decay_norm_bias: false
+  encoder_lr_scale: 1.0
   grad_clip: 5.0
   amp: true
   scheduler:
     type: cosine_warmup       # cosine_warmup | cosine_warm_restarts | none
     warmup_epochs: 5
+    warmup_first_epoch: false
     eta_min: 1.0e-6
 
 train:
@@ -72,6 +80,7 @@ train:
   val_batch_size: 16
   patience: 20
   save_every: 10
+  select_f1_weight: 0.5
 
 ssl:
   ema_decay: 0.999

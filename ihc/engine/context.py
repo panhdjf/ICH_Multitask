@@ -52,6 +52,21 @@ def build_optimizer(cfg: Config, model, criteria: Criteria) -> optim.Optimizer:
     một cách âm thầm.
     """
     params = list(model.parameters()) + criteria.trainable_parameters()
+    slow_encoder = cfg.optim.encoder_lr_scale != 1.0
+    if cfg.optim.no_decay_norm_bias or slow_encoder:
+        encoder = {id(p) for p in model.seg_model.encoder.parameters()} if slow_encoder else set()
+        groups: dict = {}
+        for p in params:
+            key = (id(p) in encoder, cfg.optim.no_decay_norm_bias and p.ndim <= 1)
+            groups.setdefault(key, []).append(p)
+        params = []
+        for is_encoder, no_decay in sorted(groups):
+            group = {"params": groups[is_encoder, no_decay]}
+            if is_encoder:
+                group["lr"] = cfg.optim.lr * cfg.optim.encoder_lr_scale
+            if no_decay:
+                group["weight_decay"] = 0.0
+            params.append(group)
     common = dict(lr=cfg.optim.lr, weight_decay=cfg.optim.weight_decay)
     if cfg.optim.name == "adam":
         return optim.Adam(params, betas=(0.9, 0.999), eps=1e-8, **common)
@@ -98,7 +113,8 @@ def build_context(cfg: Config, device: str | None = None) -> TrainingContext:
         logger.info(f"Teacher EMA khởi tạo từ student, decay={cfg.ssl.ema_decay}")
 
     manager = CheckpointManager(
-        cfg.experiment.output_dir, patience=cfg.train.patience, save_every=cfg.train.save_every
+        cfg.experiment.output_dir, patience=cfg.train.patience, save_every=cfg.train.save_every,
+        f1_weight=cfg.train.select_f1_weight,
     )
 
     return TrainingContext(

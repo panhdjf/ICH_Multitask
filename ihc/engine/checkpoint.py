@@ -11,19 +11,24 @@ import os
 
 import torch
 
+from ..metrics import overall_score
+
 
 class CheckpointManager:
     """Ghi checkpoint và quyết định khi nào dừng sớm.
 
     Theo dõi hai mốc riêng như code cũ: ``best_model_dice.pth`` (Dice cao nhất)
     và ``best_model_overall.pth`` (điểm tổng hợp cao nhất). Bộ đếm dừng sớm bám
-    theo **điểm tổng hợp**, vì đó là tiêu chí chọn mô hình cuối.
+    theo **điểm tổng hợp**, vì đó là tiêu chí chọn mô hình cuối. Điểm tổng hợp là
+    ``overall_score`` với trọng số F1 bằng ``f1_weight``.
     """
 
-    def __init__(self, output_dir: str, patience: int = 20, save_every: int = 10):
+    def __init__(self, output_dir: str, patience: int = 20, save_every: int = 10,
+                 f1_weight: float = 0.5):
         self.output_dir = output_dir
         self.patience = patience
         self.save_every = save_every
+        self.f1_weight = f1_weight
         os.makedirs(output_dir, exist_ok=True)
 
         self.best_dice = 0.0
@@ -33,9 +38,15 @@ class CheckpointManager:
     def path(self, name: str) -> str:
         return os.path.join(self.output_dir, name)
 
+    def score(self, metrics: dict) -> float:
+        if self.f1_weight == 0.5:
+            return metrics["overall"]
+        return overall_score(metrics["dice"], metrics["iou"], metrics["f1_macro"], self.f1_weight)
+
     def update(self, epoch: int, metrics: dict, payload: dict) -> list[str]:
         """Ghi các checkpoint cần thiết cho epoch này, trả về danh sách tệp đã ghi."""
         written = []
+        score = self.score(metrics)
         state = {"epoch": epoch, **metrics_snapshot(metrics), **payload}
 
         if metrics["dice"] > self.best_dice:
@@ -43,8 +54,8 @@ class CheckpointManager:
             torch.save(state, self.path("best_model_dice.pth"))
             written.append("best_model_dice.pth")
 
-        if metrics["overall"] > self.best_overall:
-            self.best_overall = metrics["overall"]
+        if score > self.best_overall:
+            self.best_overall = score
             self.epochs_without_improvement = 0
             torch.save(state, self.path("best_model_overall.pth"))
             written.append("best_model_overall.pth")

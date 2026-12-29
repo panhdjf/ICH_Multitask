@@ -1,0 +1,55 @@
+# model_lesion_guided_seg_focus
+#   - lesion_guided.attention_floor: A' = 0.5 + 0.5*A
+#   - lesion_guided.norm: layernorm thay vì batchnorm (batch nhỏ, lớp hiếm)
+#   - lesion_guided.multiscale: gộp attention trên 3 tầng cuối thay vì 1 tầng
+#
+# Chọn model_base nếu ưu tiên định vị đúng vùng tổn thương (segmentation).
+# Chọn model_lesion_guided nếu ưu tiên phát hiện đúng loại tổn thương (5 lớp
+# phân loại ICH).
+
+_base_: model_base.yaml
+
+experiment:
+  name: model_lesion_guided_seg_focus
+  seed: 1
+  output_dir: ./runs/model_lesion_guided_seg_focus
+
+data:
+  window_jitter: true
+  augmentation: ct_strong
+  cutmix_prob: 0.5
+  bg_resample_each_epoch: true
+  num_workers: 6
+
+model:
+  cls_head: lesion_guided
+  encoder_drop_path: 0.2
+  lesion_guided:
+    attention_floor: true
+    norm: layernorm
+    multiscale: true
+    detach_attention: true
+
+loss:
+  segmentation: bce_tversky
+  tversky_alpha: 0.3
+  tversky_beta: 0.7
+  dice_empty_smooth: 100.0
+  classification: bce_pos_weight
+  weighting:
+    type: fixed
+    alpha: 0.65
+
+optim:
+  name: adamw
+  weight_decay: 0.05
+  no_decay_norm_bias: true
+  scheduler:
+    warmup_epochs: 4
+    warmup_first_epoch: true
+
+train:
+  epochs: 60
+  patience: 60
+  save_every: 0
+  select_f1_weight: 0.7

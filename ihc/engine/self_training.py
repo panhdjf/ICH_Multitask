@@ -49,7 +49,9 @@ def _build_combined_loader(cfg: Config, logger) -> DataLoader:
         windows=cfg.data.windows,
         num_classes_cls=cfg.data.num_classes_cls,
         img_size=cfg.data.img_size,
-        transform=build_transform(cfg.data.augmentation, cfg.data.img_size, mode="train"),
+        transform=build_transform(
+            cfg.data.augmentation, cfg.data.img_size, mode="train", windows=cfg.data.windows
+        ),
         include_negative=cfg.ssl.pseudo_include_negative,
         max_neg_ratio=cfg.ssl.pseudo_max_neg_ratio,
         cls_threshold=cfg.ssl.pseudo_cls_threshold,

@@ -1,6 +1,6 @@
 # model_base — đầu phân loại smp_aux (đầu mặc định của segmentation_models_pytorch)
 #
-# Xem model_lesion_guided.yaml cho kiến trúc thay thế của bài báo.
+# Xem model_lesion_guided_seg_focus.yaml cho kiến trúc thay thế của bài báo.
 
 _base_: base.yaml
 

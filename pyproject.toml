@@ -33,11 +33,10 @@ dependencies = [
 
     # Đọc NIfTI cho cả hai script tiền xử lý.
     #
-    # MỘT thư viện, có chủ đích. Bản gốc `code_ssl/prepare_unlabeled_data.py`
-    # dùng nibabel còn `preprocess.py` (dữ liệu có nhãn) dùng SimpleITK, mà hai
-    # thư viện trả trục khác nhau: `nibabel.get_fdata()` -> (x,y,z),
+    # MỘT thư viện, có chủ đích: nibabel và SimpleITK trả trục khác
+    # nhau: `nibabel.get_fdata()` -> (x,y,z),
     # `sitk.GetArrayFromImage()` -> (z,y,x). Lát 2D lấy ra từ nibabel là
-    # **transpose** của lát lấy từ SimpleITK. Trộn hai nhánh thì dữ liệu không
+    # **transpose** của lát lấy từ SimpleITK. Trộn hai thư viện thì dữ liệu không
     # nhãn của Pha 2 lệch hướng giải phẫu so với dữ liệu có nhãn — sai âm thầm.
     # Test: tests/test_prepare_labeled_data.py::
     #       test_labeled_and_unlabeled_scripts_agree_on_orientation

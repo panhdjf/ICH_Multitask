@@ -10,6 +10,7 @@ import torch
 from tqdm import tqdm
 
 from ..config import Config
+from ..data.bhsd import resample_background
 from .checkpoint import resume, save_resumable
 from .context import TrainingContext, build_context
 from .evaluator import evaluate, format_metrics
@@ -33,6 +34,7 @@ def run_supervised_loop(ctx: TrainingContext) -> dict:
 
     for epoch in range(ctx.start_epoch, cfg.train.epochs + 1):
         started = time.time()
+        resample_background(ctx.loaders["train"].dataset, epoch)
         train_loss = _train_one_epoch(ctx, scaler, epoch)
         ctx.scheduler.step()
 
@@ -74,7 +76,7 @@ def run_supervised_loop(ctx: TrainingContext) -> dict:
 
     logger.info(
         f"Kết thúc. Dice tốt nhất: {ctx.manager.best_dice:.4f} | "
-        f"Overall tốt nhất: {ctx.manager.best_overall:.4f}"
+        f"Điểm tổng hợp tốt nhất: {ctx.manager.best_overall:.4f}"
     )
     return metrics
 

@@ -24,7 +24,7 @@ WINDOW_PRESETS: dict[str, tuple[float, float]] = {
 def apply_window(image: np.ndarray, window_width: float, window_level: float) -> np.ndarray:
     """Chuyển một lát HU (H,W) sang [0,1] theo cửa sổ cho trước.
 
-    Giữ nguyên công thức của ``sl-segment/data_ids.py:265-275``: cắt về
+    Cắt về
     ``[level - width/2, level + width/2]`` rồi chuẩn hóa tuyến tính.
     """
     lower = window_level - window_width / 2.0
@@ -41,6 +41,15 @@ def resolve_windows(names: list[str]) -> list[tuple[float, float]]:
             f"Hợp lệ: {sorted(WINDOW_PRESETS)}"
         )
     return [WINDOW_PRESETS[n] for n in names]
+
+
+def augmentation_hu_range(names: list[str]) -> tuple[float, float]:
+    """Dải HU ``(thấp, cao)`` phủ hết các cửa sổ đã chọn, kể cả khi nhiễu cửa sổ."""
+    params = resolve_windows(names)
+    return (
+        min(-200.0, *(0.95 * level - 0.55 * width for width, level in params)),
+        max(400.0, *(1.05 * level + 0.55 * width for width, level in params)),
+    )
 
 
 def stack_windows(

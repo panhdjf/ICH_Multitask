@@ -16,10 +16,12 @@ Hai nhóm dùng cho hai mục đích khác nhau:
 
 from __future__ import annotations
 
+import math
 import random
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from torchvision.transforms import InterpolationMode
 from torchvision.transforms import functional as TF
 
@@ -29,6 +31,8 @@ try:  # elastic deformation là tuỳ chọn
     _SCIPY = True
 except ImportError:  # pragma: no cover
     _SCIPY = False
+
+from .windowing import augmentation_hu_range
 
 
 def _resize_pair(image: torch.Tensor, mask: torch.Tensor, size: int):
@@ -40,7 +44,6 @@ def _resize_pair(image: torch.Tensor, mask: torch.Tensor, size: int):
 class Transform2D:
     """Tăng cường cơ bản: lật ngang, xoay ±10°, co giãn 0.9–1.1, nhiễu Gauss.
 
-    Cổng port nguyên xác suất và biên độ từ ``sl-segment/data_ids.py:411-458``.
     Ở chế độ ``eval`` chỉ resize, không tăng cường.
     """
 
@@ -96,8 +99,7 @@ class Transform2D:
 class Transform2DStrong:
     """Bản mạnh hơn: thêm lật dọc, xoay ±20°, elastic và cutout.
 
-    Port từ ``Transform2D_v2`` (``sl-segment/data_ids.py:469-589``). Giữ lại để
-    thử nghiệm; các kết quả trong bài báo **không** dùng bản này.
+    Giữ lại để thử nghiệm; các kết quả trong bài báo **không** dùng bản này.
     """
 
     def __init__(
@@ -211,6 +213,46 @@ class Transform2DStrong:
         return _resize_pair(image, mask, self.img_size)
 
 
+class Transform2DCT:
+    """Tăng cường ``ct_strong``: ``augment_hu`` áp lên lát HU trước cửa sổ hoá, ``__call__``
+    áp một phép affine chung cho ảnh và mask."""
+
+    def __init__(self, img_size: int = 512, mode: str = "eval",
+                 hu_range: tuple[float, float] = (-200.0, 400.0)):
+        self.hu_range = hu_range
+        self.img_size = img_size
+        self.mode = mode
+
+    @staticmethod
+    def _maybe(p: float, limit: float) -> float:
+        return random.uniform(-limit, limit) if random.random() < p else 0.0
+
+    def augment_hu(self, hu: np.ndarray) -> np.ndarray:
+        if self.mode != "train":
+            return hu
+        out = torch.from_numpy(np.clip(hu, *self.hu_range).astype(np.float32))
+        out = (out - 35.0) * (1.0 + self._maybe(0.8, 0.12)) + 35.0 + self._maybe(0.8, 4.0)
+        if random.random() < 0.25:
+            out = TF.gaussian_blur(out[None], kernel_size=5, sigma=random.uniform(0.8, 2.4))[0]
+        if random.random() < 0.3:
+            out = out + torch.randn_like(out) * random.uniform(0.0, 6.0)
+        return out.numpy()
+
+    def __call__(self, image: torch.Tensor, mask: torch.Tensor):
+        if self.mode == "train":
+            flip = -1.0 if random.random() < 0.5 else 1.0
+            angle = math.radians(self._maybe(0.8, 25.0))
+            scale, aspect = math.exp(self._maybe(0.8, 0.22)), math.exp(self._maybe(0.5, 0.08))
+            tx, ty = self._maybe(0.5, 0.08), self._maybe(0.5, 0.08)
+            c, s = math.cos(angle) / scale, math.sin(angle) / scale
+            theta = torch.tensor([[[c * flip * aspect, -s / aspect, tx],
+                                   [s * flip * aspect, c / aspect, ty]]], dtype=torch.float32)
+            grid = F.affine_grid(theta, (1, 1, *image.shape[-2:]), align_corners=False)
+            image = F.grid_sample(image[None], grid, mode="bilinear", align_corners=False)[0].clamp(0.0, 1.0)
+            mask = F.grid_sample(mask[None], grid, mode="nearest", align_corners=False)[0]
+        return _resize_pair(image, mask, self.img_size)
+
+
 class SpatialTransform2D:
     """Biến đổi không gian dùng chung cho teacher và student (Mean Teacher).
 
@@ -248,10 +290,8 @@ class AppearanceTransform2D:
 
     Không đụng đến toạ độ nên pseudo-mask vẫn khớp.
 
-    Lưu ý về tính trung thực với bản gốc: trong ``code_ssl/data_ssl.py:127-141``
-    hai phép nhiễu Gauss và CutOut đã bị **comment lại**, chỉ còn jitter độ
-    sáng/tương phản thực sự chạy. Mặc định ở đây giữ đúng hành vi đó
-    (``p_noise=0``, ``p_cutout=0``); muốn bật thì truyền tham số khác.
+    Mặc định chỉ jitter độ sáng/tương phản; nhiễu Gauss và CutOut tắt
+    (``p_noise=0``, ``p_cutout=0``), muốn bật thì truyền tham số khác.
     """
 
     def __init__(
@@ -293,7 +333,7 @@ class AppearanceTransform2D:
         return image
 
 
-def build_transform(name: str, img_size: int, mode: str):
+def build_transform(name: str, img_size: int, mode: str, windows: list[str] | None = None):
     """Chọn pipeline theo ``data.augmentation``; ``mode`` là 'train' hoặc 'eval'."""
     if name == "none":
         return Transform2D(img_size=img_size, mode="eval")
@@ -301,4 +341,7 @@ def build_transform(name: str, img_size: int, mode: str):
         return Transform2D(img_size=img_size, mode=mode)
     if name == "strong":
         return Transform2DStrong(img_size=img_size, mode=mode)
+    if name == "ct_strong":
+        hu_range = augmentation_hu_range(windows or ["brain", "subdural"])
+        return Transform2DCT(img_size=img_size, mode=mode, hu_range=hu_range)
     raise ValueError(f"data.augmentation='{name}' không hợp lệ")

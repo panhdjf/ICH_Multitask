@@ -20,7 +20,7 @@ from torch import nn
 #
 # Lưu ý: tổng pos + neg của mỗi lớp là 1114 — tức thống kê chỉ tính trên các lát
 # **có tổn thương** (Bảng 1 của bài báo: 1.114 lát dương), không tính 557 lát nền
-# cũng nằm trong tập train. Đây là hằng số chép từ `loss.py:47-48` của code cũ;
+# cũng nằm trong tập train. Đây là hằng số;
 # đặt `loss.pos_weight_from_data: true` để đếm lại từ dữ liệu thật.
 BHSD_POS_COUNT = (63.0, 441.0, 355.0, 488.0, 344.0)
 BHSD_NEG_COUNT = (1051.0, 673.0, 759.0, 626.0, 770.0)
@@ -61,9 +61,10 @@ class BCEWithPosWeight(nn.Module):
         self.register_buffer("pos_weight", pos_weight)
 
     def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
-        return F.binary_cross_entropy_with_logits(
-            logits, targets, pos_weight=self.pos_weight
+        loss = F.binary_cross_entropy_with_logits(
+            logits, targets.clamp(min=0), pos_weight=self.pos_weight, reduction="none"
         )
+        return (loss * (targets >= 0)).mean()
 
 
 class ClassBalancedFocalLoss(nn.Module):

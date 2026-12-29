@@ -8,12 +8,20 @@ import torch.nn.functional as F
 from torch import nn
 
 
+def _smooth_empty(score, probs, targets, empty_smooth: float | None) -> torch.Tensor:
+    if empty_smooth is None:
+        return score
+    empty_score = empty_smooth / (probs.sum(dim=1) + empty_smooth)
+    return torch.where(targets.sum(dim=1) == 0, empty_score, score)
+
+
 class DiceLoss(nn.Module):
     """1 - Dice, tính theo từng mẫu rồi lấy trung bình."""
 
-    def __init__(self, smooth: float = 1e-6):
+    def __init__(self, smooth: float = 1e-6, empty_smooth: float | None = None):
         super().__init__()
         self.smooth = smooth
+        self.empty_smooth = empty_smooth
 
     def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
         probs = torch.sigmoid(logits).reshape(logits.size(0), -1)
@@ -22,16 +30,22 @@ class DiceLoss(nn.Module):
         dice = (2.0 * intersection + self.smooth) / (
             probs.sum(dim=1) + targets.sum(dim=1) + self.smooth
         )
+        dice = _smooth_empty(dice, probs, targets, self.empty_smooth)
         return 1 - dice.mean()
 
 
 class BCEDiceLoss(nn.Module):
     """Tổng có trọng số của BCE và Dice."""
 
-    def __init__(self, bce_weight: float = 1.0, dice_weight: float = 1.0):
+    def __init__(
+        self,
+        bce_weight: float = 1.0,
+        dice_weight: float = 1.0,
+        dice_empty_smooth: float | None = None,
+    ):
         super().__init__()
         self.bce = nn.BCEWithLogitsLoss()
-        self.dice = DiceLoss()
+        self.dice = DiceLoss(empty_smooth=dice_empty_smooth)
         self.bce_weight = bce_weight
         self.dice_weight = dice_weight
 
@@ -39,6 +53,46 @@ class BCEDiceLoss(nn.Module):
         return self.bce_weight * self.bce(logits, targets) + self.dice_weight * self.dice(
             logits, targets
         )
+
+
+class TverskyLoss(nn.Module):
+    """1 - Tversky, ``TP / (TP + alpha·FP + beta·FN)``, tính theo từng mẫu rồi lấy trung bình."""
+
+    def __init__(
+        self,
+        alpha: float = 0.3,
+        beta: float = 0.7,
+        smooth: float = 1e-6,
+        empty_smooth: float | None = None,
+    ):
+        super().__init__()
+        self.alpha = alpha
+        self.beta = beta
+        self.smooth = smooth
+        self.empty_smooth = empty_smooth
+
+    def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        probs = torch.sigmoid(logits).reshape(logits.size(0), -1)
+        targets = targets.reshape(targets.size(0), -1)
+        tp = (probs * targets).sum(dim=1)
+        fp = (probs * (1 - targets)).sum(dim=1)
+        fn = ((1 - probs) * targets).sum(dim=1)
+        score = (tp + self.smooth) / (tp + self.alpha * fp + self.beta * fn + self.smooth)
+        return 1 - _smooth_empty(score, probs, targets, self.empty_smooth).mean()
+
+
+class BCETverskyLoss(nn.Module):
+    """BCE + Tversky."""
+
+    def __init__(
+        self, alpha: float = 0.3, beta: float = 0.7, empty_smooth: float | None = None
+    ):
+        super().__init__()
+        self.bce = nn.BCEWithLogitsLoss()
+        self.tversky = TverskyLoss(alpha=alpha, beta=beta, empty_smooth=empty_smooth)
+
+    def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        return self.bce(logits, targets) + self.tversky(logits, targets)
 
 
 class FocalLoss(nn.Module):
@@ -79,11 +133,19 @@ class FocalDiceLoss(nn.Module):
         )
 
 
-def build_segmentation_loss(name: str, gamma: float = 2.0) -> nn.Module:
+def build_segmentation_loss(
+    name: str,
+    gamma: float = 2.0,
+    tversky_alpha: float = 0.3,
+    tversky_beta: float = 0.7,
+    dice_empty_smooth: float | None = None,
+) -> nn.Module:
     if name == "dice":
         return DiceLoss()
     if name == "bce_dice":
-        return BCEDiceLoss(bce_weight=1.0, dice_weight=1.0)
+        return BCEDiceLoss(bce_weight=1.0, dice_weight=1.0, dice_empty_smooth=dice_empty_smooth)
     if name == "focal_dice":
         return FocalDiceLoss(alpha=0.25, gamma=gamma)
+    if name == "bce_tversky":
+        return BCETverskyLoss(tversky_alpha, tversky_beta, empty_smooth=dice_empty_smooth)
     raise ValueError(f"loss.segmentation='{name}' không hợp lệ")

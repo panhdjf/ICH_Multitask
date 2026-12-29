@@ -26,6 +26,8 @@ def build_model(cfg: Config) -> MultiTaskSegModel:
         lesion_guided_attention_floor=cfg.model.lesion_guided.attention_floor,
         lesion_guided_norm=cfg.model.lesion_guided.norm,
         lesion_guided_multiscale=cfg.model.lesion_guided.multiscale,
+        lesion_guided_detach_attention=cfg.model.lesion_guided.detach_attention,
+        encoder_drop_path=cfg.model.encoder_drop_path,
     )
 
 
@@ -65,7 +67,7 @@ def normalise_keys(state: dict[str, torch.Tensor]) -> dict[str, torch.Tensor]:
     Checkpoint Phase 1 sinh bởi ``multitask_model()`` (smp trực tiếp) có khoá
     ``encoder.* / decoder.* / segmentation_head.* / classification_head.*``.
     Mô hình mới bọc phần segmentation trong ``seg_model.`` nên cần thêm tiền tố.
-    Checkpoint của ``code_ssl`` vốn đã đúng bố cục này.
+    Checkpoint đã có tiền tố này thì giữ nguyên.
     """
     if any(k.startswith("seg_model.") for k in state):
         return dict(state)
@@ -123,9 +125,7 @@ def load_weights(
 def _check_input_channels(state: dict[str, torch.Tensor], target: dict[str, torch.Tensor]) -> None:
     """Bắt lỗi số kênh đầu vào sớm, với thông điệp chỉ thẳng vào `data.windows`.
 
-    Đây là lỗi thật của code cũ: Phase 1 huấn luyện 2 kênh (brain+subdural)
-    nhưng ``train_ssl.py`` cố định ``IN_CHANNELS=3``, nên warm-start chỉ báo một
-    lỗi shape khó hiểu từ sâu trong PyTorch.
+    Ví dụ: checkpoint Phase 1 hai kênh nạp vào mô hình ba kênh.
     """
     for key in state:
         if not key.endswith("weight") or key not in target:
