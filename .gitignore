@@ -37,7 +37,6 @@ checkpoints/
 *.onnx
 
 # Data (root-level only; ihc/data/ is source code)
-/data/
 /datasets/
 *.nii
 *.nii.gz

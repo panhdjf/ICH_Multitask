@@ -16,7 +16,7 @@ Giá trị mask: 1 EDH, 2 IPH, 3 IVH, 4 SAH, 5 SDH. Volume thứ ba còn có IVH
 
 ## Căn cứ
 
-- **Nhãn RSNA 2019** ghi "loại đúng" ở trên cho đúng từng lát trong bảng, và không ghi loại mà mask đang có ở bất kỳ lát nào của ba volume. Xem `data/rsna_labels.csv` (không nằm trong git).
+- **Nhãn RSNA 2019** ghi "loại đúng" ở trên cho đúng từng lát trong bảng, và không ghi loại mà mask đang có ở bất kỳ lát nào của ba volume. Xem `data/rsna_labels.csv`.
 - **Vị trí máu trên ảnh** khớp với RSNA. Hai volume đầu có máu trong não thất, cách xương 51 và 32 pixel, trong khi 8 volume EDH còn lại đều cách xương không quá 5 pixel. Volume thứ ba là khối máu sâu trong nhu mô.
 - **Đã quét cả 192 volume có mask** bằng nhãn RSNA: không có volume nào khác bị nhầm kiểu này, kể cả trong `test2D`.
 
