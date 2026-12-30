@@ -27,7 +27,7 @@ experiment:
 
 data:
   unlabeled_images: /đường/dẫn/tới/dữ_liệu/không_nhãn/ct_2d
-  slice_labels: ./data/rsna_labels.csv
+  slice_labels: ./data/bhsd_labels.csv
 
 model:
   warm_start: ./runs/model_lesion_guided_seg_focus/best_model_overall.pth
