@@ -58,21 +58,11 @@ def test_model_base_config_matches_reported_setup():
     assert cfg.optim.scheduler.warmup_epochs == 5
 
 
-def test_phase2_from_base_config_matches_reported_setup():
-    cfg = load_config(CONFIG_DIR / "phase2_meanteacher_from_base.yaml")
-    assert cfg.experiment.engine == "meanteacher"
-    assert (cfg.ssl.fixmatch_tau, cfg.ssl.lambda_u, cfg.ssl.rampup_epochs) == (0.8, 1.0, 5)
-    assert cfg.ssl.ema_decay == 0.999
-    assert cfg.optim.lr == pytest.approx(1e-4)
-    assert cfg.train.epochs == 150
-    assert cfg.model.warm_start, "Pha 2 phải warm-start; khởi động lạnh cho pseudo-label vô nghĩa"
-
-
 @pytest.mark.parametrize(
     ("phase1_name", "phase2_name"),
     [
-        ("model_base", "phase2_meanteacher_from_base"),
-        ("model_lesion_guided_seg_focus", "phase2_meanteacher_from_lesion_guided"),
+        ("model_base", "phase2_slice_labels_from_base"),
+        ("model_lesion_guided_uncertainty", "phase2_slice_labels_from_uncertainty"),
         ("model_lesion_guided_seg_focus", "phase2_slice_labels_from_seg_focus"),
         ("model_lesion_guided_cls_focus", "phase2_slice_labels_from_cls_focus"),
     ],
@@ -121,10 +111,18 @@ def test_lesion_guided_cls_focus_config():
         assert getattr(cfg, section) == getattr(base, section)
 
 
-@pytest.mark.parametrize("focus", ["seg_focus", "cls_focus"])
-def test_phase2_slice_labels_config(focus):
-    phase1 = load_config(CONFIG_DIR / f"model_lesion_guided_{focus}.yaml")
-    cfg = load_config(CONFIG_DIR / f"phase2_slice_labels_from_{focus}.yaml")
+@pytest.mark.parametrize(
+    ("phase1_name", "source"),
+    [
+        ("model_base", "base"),
+        ("model_lesion_guided_uncertainty", "uncertainty"),
+        ("model_lesion_guided_seg_focus", "seg_focus"),
+        ("model_lesion_guided_cls_focus", "cls_focus"),
+    ],
+)
+def test_phase2_slice_labels_config(phase1_name, source):
+    phase1 = load_config(CONFIG_DIR / f"{phase1_name}.yaml")
+    cfg = load_config(CONFIG_DIR / f"phase2_slice_labels_from_{source}.yaml")
     assert (cfg.experiment.engine, cfg.experiment.seed) == ("slice_labels", 0)
     assert Path(cfg.model.warm_start) == Path(phase1.experiment.output_dir) / "best_model_overall.pth"
     assert cfg.model.warm_start_cls_head
@@ -141,15 +139,17 @@ def test_phase2_slice_labels_config(focus):
         assert getattr(cfg, section) == getattr(phase1, section)
 
 
-def test_lesion_guided_bcedice_fixed_only_changes_loss():
-    """Biến thể loss chỉ được đổi mục `loss`, head/optim/train giữ nguyên."""
+def test_lesion_guided_uncertainty_only_changes_weighting_type():
+    """Biến thể uncertainty chỉ được đổi `loss.weighting.type`."""
     base = load_config(CONFIG_DIR / "model_lesion_guided_seg_focus.yaml").to_dict()
-    variant = load_config(CONFIG_DIR / "model_lesion_guided_bcedice_fixed.yaml").to_dict()
+    variant = load_config(CONFIG_DIR / "model_lesion_guided_uncertainty.yaml").to_dict()
     for section in ("model", "optim", "train", "data"):
         assert variant[section] == base[section], (
             f"biến thể đổi cả mục '{section}' — không còn tách bạch nguyên nhân"
         )
-    assert variant["loss"] != base["loss"]
+    assert variant["loss"]["weighting"].pop("type") == "uncertainty"
+    assert base["loss"]["weighting"].pop("type") == "fixed"
+    assert variant["loss"] == base["loss"]
 
 
 @pytest.mark.parametrize(

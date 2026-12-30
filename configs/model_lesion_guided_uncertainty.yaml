@@ -1,0 +1,10 @@
+# Biến thể loss của model_lesion_guided_seg_focus.yaml: loss.weighting.type = uncertainty.
+_base_: model_lesion_guided_seg_focus.yaml
+
+experiment:
+  name: model_lesion_guided_uncertainty
+  output_dir: ./runs/model_lesion_guided_uncertainty
+
+loss:
+  weighting:
+    type: uncertainty

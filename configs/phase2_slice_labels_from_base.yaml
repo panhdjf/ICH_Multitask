@@ -1,0 +1,42 @@
+# Pha 2 — nhãn loại máu ở mức lát (RSNA 2019) cho các lát không có mask, khởi động từ
+# toàn bộ trọng số của model_base. Chạy ba bước như trong
+# phase2_slice_labels_from_seg_focus.yaml, thay tên config và checkpoint.
+#
+# BẮT BUỘC sửa trước khi chạy:
+#   - data.unlabeled_images: thư mục lát 2D không có mask
+#   - data.slice_labels: CSV có các cột filename, EDH, IPH, IVH, SAH, SDH, any
+#   - model.warm_start: checkpoint Pha 1 đã dùng để sinh mask giả
+
+_base_: model_base.yaml
+
+experiment:
+  name: phase2_slice_labels_from_base
+  seed: 0
+  engine: slice_labels
+  output_dir: ./runs/phase2_slice_labels_from_base
+
+data:
+  unlabeled_images: /đường/dẫn/tới/dữ_liệu/không_nhãn/ct_2d
+  slice_labels: ./data/bhsd_labels.csv
+
+model:
+  warm_start: ./runs/model_base/best_model_overall.pth
+  warm_start_cls_head: true
+
+optim:
+  lr: 3.0e-4
+  scheduler:
+    warmup_epochs: 1
+    eta_min: 3.0e-6
+
+train:
+  epochs: 60
+  batch_size: 4
+  mini_batch: 32
+  patience: 60
+  save_every: 0
+  average_last: 5
+
+ssl:
+  batch_size_unlabeled: 4
+  pseudo_label_dir: ./runs/phase2_slice_labels_from_base/pseudo_labels

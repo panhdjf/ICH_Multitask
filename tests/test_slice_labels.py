@@ -288,7 +288,7 @@ def test_an_epoch_without_blank_slices_holds_blood_only(weak, tmp_path):
 
 
 # ── Engine ───────────────────────────────────────────────────────────────
-def _config(fake_bhsd, weak, output_dir, **changes):
+def _config(fake_bhsd, weak, output_dir, config=CONFIG, **changes):
     values = {
         "experiment.output_dir": output_dir, "data.root": fake_bhsd, "data.unlabeled_images": weak.images,
         "data.slice_labels": weak.labels, "ssl.pseudo_label_dir": weak.pseudo, "data.img_size": SIZE,
@@ -297,7 +297,7 @@ def _config(fake_bhsd, weak, output_dir, **changes):
         "train.mini_batch": 8, "train.val_batch_size": 8,
         **{key.replace("__", "."): value for key, value in changes.items()},
     }
-    return load_config(CONFIG, [f"{key}={value}" for key, value in values.items()])
+    return load_config(config, [f"{key}={value}" for key, value in values.items()])
 
 
 def test_unlabeled_loader_mirrors_the_labelled_epoch(fake_bhsd, weak, tmp_path):
@@ -340,6 +340,15 @@ def test_every_step_trains_on_both_sets_in_one_forward_pass(fake_bhsd, weak, tmp
     assert loss == pytest.approx(np.mean([a + b for (_, a), (_, b) in zip(labeled.calls, weak_part.calls)]))
 
 
+def test_uncertainty_weights_learn_from_both_sets(fake_bhsd, weak, tmp_path):
+    from ihc.engine.slice_labels import _train_one_epoch
+
+    ctx = build_context(_config(fake_bhsd, weak, tmp_path, loss__weighting__type="uncertainty"), "cpu")
+    assert ctx.criteria.weighting.weights == (0.5, 0.5)
+    assert np.isfinite(_train_one_epoch(ctx, torch.amp.GradScaler("cpu", enabled=False), 1))
+    assert all(weight != 0.5 for weight in ctx.criteria.weighting.weights)
+
+
 def test_both_sets_are_redrawn_every_epoch(fake_bhsd, weak, tmp_path, monkeypatch):
     epochs = []
     original = BHSDSliceLabeledDataset.resample_background
@@ -357,6 +366,15 @@ def test_engine_writes_the_averaged_model_and_resumes(fake_bhsd, weak, tmp_path)
 
     run(_config(fake_bhsd, weak, tmp_path, train__epochs=2, model__resume=tmp_path / "last.pth"), device="cpu")
     assert "Chạy tiếp từ epoch 2" in (tmp_path / "train.log").read_text(encoding="utf-8")
+
+
+def test_model_base_recipe_runs_from_a_full_phase1_checkpoint(fake_bhsd, weak, tmp_path):
+    config = CONFIG.with_name("phase2_slice_labels_from_base.yaml")
+    cfg = _config(fake_bhsd, weak, tmp_path, config)
+    torch.save({"model_state_dict": build_model(cfg).state_dict()}, tmp_path / "phase1.pth")
+    metrics = run(_config(fake_bhsd, weak, tmp_path, config, model__warm_start=tmp_path / "phase1.pth"), device="cpu")
+    assert np.isfinite([metrics["dice"], metrics["f1_macro"], metrics["val_loss"]]).all()
+    assert (tmp_path / "averaged.pth").exists()
 
 
 # ── Sinh mask giả dạng xác suất ──────────────────────────────────────────

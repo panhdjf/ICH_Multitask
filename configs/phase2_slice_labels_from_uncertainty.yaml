@@ -1,0 +1,19 @@
+# Như phase2_slice_labels_from_seg_focus.yaml nhưng khởi động từ
+# model_lesion_guided_uncertainty và dùng trọng số loss tự học. Chạy ba bước như
+# trong file trên, thay tên config và checkpoint.
+
+_base_: phase2_slice_labels_from_seg_focus.yaml
+
+experiment:
+  name: phase2_slice_labels_from_uncertainty
+  output_dir: ./runs/phase2_slice_labels_from_uncertainty
+
+model:
+  warm_start: ./runs/model_lesion_guided_uncertainty/best_model_overall.pth
+
+loss:
+  weighting:
+    type: uncertainty
+
+ssl:
+  pseudo_label_dir: ./runs/phase2_slice_labels_from_uncertainty/pseudo_labels
