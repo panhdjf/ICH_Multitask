@@ -15,7 +15,7 @@ from .classification import (
     count_labels,
 )
 from .consistency import build_consistency_loss
-from .segmentation import build_segmentation_loss
+from .segmentation import PseudoMaskLoss, build_segmentation_loss
 from .weighting import build_weighting
 
 
@@ -31,6 +31,7 @@ class Criteria:
     classification: nn.Module | None
     weighting: nn.Module
     consistency: nn.Module | None = None
+    pseudo_mask: nn.Module | None = None
 
     def to(self, device) -> "Criteria":
         self.segmentation = self.segmentation.to(device)
@@ -39,6 +40,8 @@ class Criteria:
         self.weighting = self.weighting.to(device)
         if self.consistency is not None:
             self.consistency = self.consistency.to(device)
+        if self.pseudo_mask is not None:
+            self.pseudo_mask = self.pseudo_mask.to(device)
         return self
 
     def trainable_parameters(self) -> list[nn.Parameter]:
@@ -77,6 +80,14 @@ class Criteria:
         )
         return self.weighting(loss_seg, loss_cls), loss_seg, loss_cls
 
+    def slice_labeled(
+        self, seg_logits, probs, has_mask, cls_logits, labels
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Như ``supervised`` cho lát có mask giả và nhãn loại ở mức lát."""
+        loss_seg = self.pseudo_mask(seg_logits, probs, has_mask)
+        loss_cls = self.classification(cls_logits, labels)
+        return self.weighting(loss_seg, loss_cls), loss_seg, loss_cls
+
 
 def build_criteria(cfg: Config, device="cpu", train_loader=None) -> Criteria:
     """Dựng ``Criteria``.
@@ -107,6 +118,11 @@ def build_criteria(cfg: Config, device="cpu", train_loader=None) -> Criteria:
         consistency=(
             build_consistency_loss(cfg.ssl.consistency, cfg.ssl.fixmatch_tau)
             if cfg.experiment.engine == "meanteacher"
+            else None
+        ),
+        pseudo_mask=(
+            PseudoMaskLoss(cfg.loss.dice_empty_smooth)
+            if cfg.experiment.engine == "slice_labels"
             else None
         ),
     )

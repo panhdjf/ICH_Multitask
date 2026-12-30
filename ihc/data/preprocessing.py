@@ -38,6 +38,14 @@ def widest_window_range(jitter_margin: float = 1.10) -> tuple[float, float]:
     return min(lowers), max(uppers)
 
 
+def unwrap_hu(hu: np.ndarray) -> np.ndarray:
+    """Trả HU về đúng giá trị cho lát bị cuộn vòng 12 bit (nền ngoài vùng quét thành HU cao)."""
+    if np.median(hu[:20, :20]) <= 2000:
+        return hu
+    hu = hu.astype(np.int32)
+    return np.where(hu >= 3000, hu - 4096, hu)
+
+
 def hu_to_int16(hu: np.ndarray, context: str, clipped: Counter | None = None) -> np.ndarray:
     """Lát HU -> ``int16``: nửa dung lượng ``float32``, không đổi đầu vào mô hình.
 

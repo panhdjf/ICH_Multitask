@@ -13,6 +13,7 @@ import torch
 from torch import nn
 
 from ihc.config import Config, load_config
+from ihc.engine.averaging import WeightAverage
 from ihc.engine.checkpoint import CheckpointManager, resume, save_resumable
 from ihc.engine.context import build_context, build_optimizer
 from ihc.engine.ema import EMAModel
@@ -103,6 +104,44 @@ def test_ema_state_dict_roundtrip():
 def test_ema_rejects_invalid_decay():
     with pytest.raises(ValueError, match="ema_decay"):
         EMAModel(nn.Linear(2, 2), decay=1.0)
+
+
+# ── Trung bình trọng số ──────────────────────────────────────────────────
+def _filled_batchnorm(value):
+    model = nn.BatchNorm1d(3)
+    with torch.no_grad():
+        model.weight.fill_(value)
+        model.running_mean.fill_(2 * value)
+        model.num_batches_tracked.fill_(int(value))
+    return model
+
+
+def test_weight_average_is_the_mean_of_every_update():
+    average = WeightAverage()
+    for value in (1.0, 2.0, 6.0):
+        average.update(_filled_batchnorm(value))
+    assert average.count == 3
+    torch.testing.assert_close(average.weights["weight"], torch.full((3,), 3.0))
+    torch.testing.assert_close(average.weights["running_mean"], torch.full((3,), 6.0))
+    assert average.weights["num_batches_tracked"].item() == 1
+
+
+def test_weight_average_does_not_follow_the_live_model():
+    model, average = _filled_batchnorm(1.0), WeightAverage()
+    average.update(model)
+    with torch.no_grad():
+        model.weight.fill_(9.0)
+    assert average.weights["weight"].eq(1.0).all()
+
+
+def test_weight_average_state_roundtrip():
+    average, restored = WeightAverage(), WeightAverage()
+    average.update(_filled_batchnorm(1.0))
+    restored.load_state_dict(average.state_dict())
+    for each in (average, restored):
+        each.update(_filled_batchnorm(5.0))
+    assert restored.count == 2
+    torch.testing.assert_close(restored.weights, average.weights)
 
 
 # ── Scheduler ────────────────────────────────────────────────────────────
@@ -423,3 +462,58 @@ def test_self_training_requires_pseudo_label_dir(fake_bhsd, tmp_path, img_size):
 
     with pytest.raises(ValueError, match="pseudo_label_dir"):
         train_self_training(cfg)
+
+
+# ── Trung bình các epoch cuối ────────────────────────────────────────────
+def _record_epochs(monkeypatch, stop_at=None) -> dict:
+    """Trọng số ngay sau mỗi epoch; ngắt khi bắt đầu epoch ``stop_at``."""
+    from ihc.engine import supervised
+
+    weights, train_one_epoch = {}, supervised._train_one_epoch
+
+    def recorded(ctx, scaler, epoch):
+        if epoch == stop_at:
+            raise KeyboardInterrupt
+        loss = train_one_epoch(ctx, scaler, epoch)
+        weights[epoch] = {key: value.clone() for key, value in ctx.model.state_dict().items()}
+        return loss
+
+    monkeypatch.setattr(supervised, "_train_one_epoch", recorded)
+    return weights
+
+
+def _assert_averaged(path, parts):
+    saved = torch.load(path, weights_only=False)
+    for key, value in saved["model_state_dict"].items():
+        if value.is_floating_point():
+            torch.testing.assert_close(value, sum(part[key] for part in parts) / len(parts))
+    return saved
+
+
+def test_last_epochs_are_averaged_and_evaluated(fake_bhsd, tmp_path, img_size, monkeypatch):
+    weights = _record_epochs(monkeypatch)
+    cfg = _tiny_config(fake_bhsd, tmp_path, img_size, model__arch="fpn", train__epochs=3, train__average_last=2)
+    metrics = run(cfg)
+    saved = _assert_averaged(tmp_path / "runs" / "averaged.pth", [weights[2], weights[3]])
+    assert saved["val_dice"] == metrics["dice"]
+
+    ctx = build_context(cfg)
+    ctx.model.load_state_dict(saved["model_state_dict"])
+    assert evaluate(ctx.model, ctx.loaders["val"], ctx.device, ctx.criteria)["dice"] == pytest.approx(metrics["dice"])
+
+
+def test_averaging_continues_after_a_resume(fake_bhsd, tmp_path, img_size, monkeypatch):
+    settings = dict(model__arch="fpn", train__epochs=2, train__average_last=2)
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        before = _record_epochs(patch, stop_at=2)
+        run(_tiny_config(fake_bhsd, tmp_path, img_size, **settings))
+
+    after = _record_epochs(monkeypatch)
+    last = tmp_path / "runs" / "last.pth"
+    run(_tiny_config(fake_bhsd, tmp_path, img_size, model__resume=str(last), **settings))
+    _assert_averaged(tmp_path / "runs" / "averaged.pth", [before[1], after[2]])
+
+
+def test_nothing_is_averaged_by_default(fake_bhsd, tmp_path, img_size):
+    run(_tiny_config(fake_bhsd, tmp_path, img_size, model__arch="fpn", train__epochs=1))
+    assert not (tmp_path / "runs" / "averaged.pth").exists()

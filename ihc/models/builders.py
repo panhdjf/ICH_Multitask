@@ -142,7 +142,16 @@ def _check_input_channels(state: dict[str, torch.Tensor], target: dict[str, torc
         break
 
 
-def warm_start(model: MultiTaskSegModel, path: str, map_location="cpu") -> LoadReport:
-    """Khởi tạo Phase 2 từ checkpoint Phase 1 (bỏ đầu phân loại)."""
+def warm_start(model: MultiTaskSegModel, path: str, map_location="cpu",
+               keep_cls_head: bool = False) -> LoadReport:
+    """Khởi tạo Phase 2 từ checkpoint Phase 1; mặc định bỏ đầu phân loại."""
     checkpoint = torch.load(path, map_location=map_location, weights_only=False)
-    return load_weights(model, checkpoint, skip_cls_head=True)
+    report = load_weights(model, checkpoint, skip_cls_head=not keep_cls_head)
+    if keep_cls_head and (
+        report.skipped_cls or any(key.startswith(_CLS_PREFIXES) for key in report.missing)
+    ):
+        raise ValueError(
+            f"model.warm_start_cls_head=true nhưng đầu phân loại trong {path} "
+            "không khớp với model.cls_head"
+        )
+    return report

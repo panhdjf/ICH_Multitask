@@ -33,7 +33,7 @@ def train_self_training(cfg: Config, device: str | None = None) -> dict:
     if cfg.model.resume:
         ctx.start_epoch = resume(
             cfg.model.resume, ctx.model, ctx.optimizer, ctx.scheduler, ctx.manager,
-            map_location=ctx.device,
+            map_location=ctx.device, average=ctx.average,
         )
         ctx.logger.info(f"Chạy tiếp từ epoch {ctx.start_epoch}")
 

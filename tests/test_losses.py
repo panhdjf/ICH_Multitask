@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 import torch
+import torch.nn.functional as F
 
 from ihc.config import Config
 from ihc.losses.builders import build_criteria
@@ -18,7 +19,12 @@ from ihc.losses.consistency import (
     MSEConsistency,
     rampup_weight,
 )
-from ihc.losses.segmentation import BCEDiceLoss, DiceLoss, build_segmentation_loss
+from ihc.losses.segmentation import (
+    BCEDiceLoss,
+    DiceLoss,
+    PseudoMaskLoss,
+    build_segmentation_loss,
+)
 from ihc.losses.weighting import FixedWeighting, UncertaintyWeighting
 
 LOGIT_HIGH, LOGIT_LOW = 20.0, -20.0
@@ -303,3 +309,58 @@ def test_build_criteria_segmentation_only():
     )
     assert loss_cls is None
     torch.testing.assert_close(total, loss_seg)
+
+
+# ── Mask giả ─────────────────────────────────────────────────────────────
+def _pseudo_batch():
+    torch.manual_seed(0)
+    probs = torch.zeros(3, 1, 8, 8)
+    probs[0, :, 2:5, 2:5], probs[0, :, 5, 2:5], probs[2, :, 1:4, 1:4] = 0.8, 0.3, 0.7
+    return torch.randn(3, 1, 8, 8, requires_grad=True), probs
+
+
+def test_pseudo_mask_loss_is_soft_bce_plus_dice_on_the_thresholded_mask():
+    logits, probs = _pseudo_batch()
+    loss = PseudoMaskLoss(empty_smooth=100.0)(logits, probs, torch.ones(3))
+    expected = F.binary_cross_entropy_with_logits(logits, probs) + DiceLoss(empty_smooth=100.0)(
+        logits, (probs > 0.5).float()
+    )
+    torch.testing.assert_close(loss, expected)
+
+
+def test_pseudo_mask_loss_ignores_slices_without_a_mask():
+    logits, probs = _pseudo_batch()
+    criterion = PseudoMaskLoss(empty_smooth=100.0)
+    loss = criterion(logits, probs, torch.tensor([1.0, 0.0, 1.0]))
+    torch.testing.assert_close(loss, criterion(logits[[0, 2]], probs[[0, 2]], torch.ones(2)) * 2 / 3)
+
+    loss.backward()
+    assert logits.grad[1].abs().sum() == 0 < logits.grad[0].abs().sum()
+
+
+def test_pseudo_mask_loss_is_zero_when_no_slice_has_a_mask():
+    logits, probs = _pseudo_batch()
+    loss = PseudoMaskLoss()(logits, probs, torch.zeros(3))
+    loss.backward()
+    assert loss.item() == 0 and logits.grad.abs().sum() == 0
+
+
+def test_slice_labeled_loss_weights_mask_and_type_like_the_supervised_loss():
+    cfg = Config()
+    cfg.experiment.engine = "slice_labels"
+    cfg.loss.weighting.alpha = 0.4
+    criteria = build_criteria(cfg)
+    logits, probs = _pseudo_batch()
+    cls_logits = torch.randn(3, 5)
+    labels = torch.tensor([[1.0, 0, 0, 0, 0], [0, -1.0, -1.0, 0, 0], [0, 0, 0, 0, 1.0]])
+
+    total, loss_seg, loss_cls = criteria.slice_labeled(
+        logits, probs, torch.tensor([1.0, 0.0, 1.0]), cls_logits, labels
+    )
+    torch.testing.assert_close(loss_seg, criteria.pseudo_mask(logits, probs, torch.tensor([1.0, 0.0, 1.0])))
+    torch.testing.assert_close(loss_cls, criteria.classification(cls_logits, labels))
+    torch.testing.assert_close(total, 0.4 * loss_seg + 0.6 * loss_cls)
+
+
+def test_pseudo_mask_loss_is_built_for_the_slice_label_engine_only():
+    assert build_criteria(Config()).pseudo_mask is None

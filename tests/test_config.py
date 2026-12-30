@@ -106,6 +106,11 @@ def test_circular_base_is_detected(tmp_path):
         (["experiment.engine=meanteacher"], "cần data.unlabeled_images"),
         (["model.cls_head=none"], "loss.classification"),
         (["data.windows=[]"], "không được rỗng"),
+        (["train.average_last=101", "train.patience=101"], "train.average_last"),
+        (["train.average_last=-1"], "train.average_last"),
+        (["train.average_last=5", "train.patience=20"], "train.patience"),
+        (["train.average_last=5", "train.patience=100", "experiment.engine=meanteacher",
+          "data.unlabeled_images=ct_2d"], "train.average_last"),
     ],
 )
 def test_validation_rejects_bad_config(override, message):
@@ -133,3 +138,34 @@ def test_defaults_match_old_code():
 def test_to_dict_roundtrip():
     cfg = load_config(CONFIG_DIR / "base.yaml")
     assert yaml.safe_load(yaml.safe_dump(cfg.to_dict()))["model"]["arch"] == "unetpp"
+
+
+SLICE_LABELS = {
+    "experiment.engine": "slice_labels", "data.unlabeled_images": "ct_2d",
+    "data.slice_labels": "labels.csv", "ssl.pseudo_label_dir": "pseudo",
+}
+
+
+def _slice_labels(**changes):
+    values = {**SLICE_LABELS, **{key.replace("__", "."): value for key, value in changes.items()}}
+    return load_config(CONFIG_DIR / "base.yaml", [f"{key}={value}" for key, value in values.items()])
+
+
+def test_slice_labels_engine_accepts_a_complete_config():
+    cfg = _slice_labels(train__average_last=5, train__patience=100)
+    assert (cfg.experiment.engine, cfg.data.slice_labels) == ("slice_labels", "labels.csv")
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"data__unlabeled_images": "null"}, "data.unlabeled_images"),
+        ({"data__slice_labels": "null"}, "data.slice_labels"),
+        ({"ssl__pseudo_label_dir": "null"}, "ssl.pseudo_label_dir"),
+        ({"model__cls_head": "none", "loss__classification": "none"}, "bce_pos_weight"),
+        ({"loss__classification": "class_balanced_focal"}, "bce_pos_weight"),
+    ],
+)
+def test_slice_labels_engine_rejects_an_incomplete_config(changes, message):
+    with pytest.raises(ValueError, match=message):
+        _slice_labels(**changes)

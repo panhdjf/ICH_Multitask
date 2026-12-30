@@ -4,7 +4,7 @@
 experiment:
   name: base
   seed: 1234
-  engine: supervised          # supervised | meanteacher | self_training
+  engine: supervised          # supervised | meanteacher | self_training | slice_labels
   output_dir: ./runs/base
   wandb:
     enabled: false
@@ -20,6 +20,7 @@ data:
   val_images: test2D/ct_2d
   val_masks: test2D/mask_2d
   unlabeled_images: null
+  slice_labels: null
   windows: [brain, subdural]  # số kênh đầu vào = số preset ở đây
   window_jitter: false
   img_size: 512
@@ -43,6 +44,7 @@ model:
   dropout: 0.4
   deep_supervision: false
   warm_start: null
+  warm_start_cls_head: false
   resume: null
 
 loss:
@@ -81,6 +83,7 @@ train:
   patience: 20
   save_every: 10
   select_f1_weight: 0.5
+  average_last: 0
 
 ssl:
   ema_decay: 0.999

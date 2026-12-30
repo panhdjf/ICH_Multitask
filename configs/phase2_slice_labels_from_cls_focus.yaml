@@ -1,0 +1,23 @@
+# Như phase2_slice_labels_from_seg_focus.yaml nhưng khởi động từ
+# model_lesion_guided_cls_focus và giữ loss, learning rate encoder, ngưỡng cắt gradient
+# của mô hình đó. Chạy ba bước như trong file trên, thay tên config và checkpoint.
+
+_base_: phase2_slice_labels_from_seg_focus.yaml
+
+experiment:
+  name: phase2_slice_labels_from_cls_focus
+  output_dir: ./runs/phase2_slice_labels_from_cls_focus
+
+model:
+  warm_start: ./runs/model_lesion_guided_cls_focus/best_model_overall.pth
+
+loss:
+  weighting:
+    alpha: 0.382353
+
+optim:
+  encoder_lr_scale: 0.2
+  grad_clip: 2.941176
+
+ssl:
+  pseudo_label_dir: ./runs/phase2_slice_labels_from_cls_focus/pseudo_labels

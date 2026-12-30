@@ -98,7 +98,7 @@ def metrics_snapshot(metrics: dict) -> dict:
 
 
 def save_resumable(path: str, epoch: int, model, optimizer, scheduler, manager,
-                   config: dict, ema=None) -> None:
+                   config: dict, ema=None, average=None) -> None:
     """Ghi đầy đủ trạng thái để chạy tiếp đúng chỗ đã dừng."""
     state = {
         "epoch": epoch,
@@ -110,11 +110,13 @@ def save_resumable(path: str, epoch: int, model, optimizer, scheduler, manager,
     }
     if ema is not None:
         state["ema_state_dict"] = ema.state_dict()
+    if average is not None and average.count:
+        state["average_state_dict"] = average.state_dict()
     torch.save(state, path)
 
 
 def resume(path: str, model, optimizer=None, scheduler=None, manager=None, ema=None,
-           map_location="cpu") -> int:
+           map_location="cpu", average=None) -> int:
     """Khôi phục trạng thái, trả về epoch tiếp theo cần chạy."""
     state = torch.load(path, map_location=map_location, weights_only=False)
     model.load_state_dict(state["model_state_dict"])
@@ -126,4 +128,6 @@ def resume(path: str, model, optimizer=None, scheduler=None, manager=None, ema=N
         manager.load_state_dict(state["manager_state_dict"])
     if ema is not None and "ema_state_dict" in state:
         ema.load_state_dict(state["ema_state_dict"])
+    if average is not None and "average_state_dict" in state:
+        average.load_state_dict(state["average_state_dict"])
     return state["epoch"] + 1

@@ -26,7 +26,7 @@ SEG_LOSSES = ("dice", "bce_dice", "focal_dice", "bce_tversky")
 CLS_LOSSES = ("bce_pos_weight", "class_balanced_focal", "none")
 WEIGHTINGS = ("fixed", "uncertainty")
 CONSISTENCIES = ("masked_bce", "mse")
-ENGINES = ("supervised", "meanteacher", "self_training")
+ENGINES = ("supervised", "meanteacher", "self_training", "slice_labels")
 
 
 @dataclass
@@ -53,6 +53,9 @@ class DataConfig:
     val_images: str = "test2D/ct_2d"
     val_masks: str = "test2D/mask_2d"
     unlabeled_images: str | None = None
+    # CSV nhãn loại máu ở mức lát cho `unlabeled_images`: các cột filename, EDH, IPH,
+    # IVH, SAH, SDH, any (engine slice_labels).
+    slice_labels: str | None = None
 
     # Danh sách preset cửa sổ HU; độ dài quyết định số kênh đầu vào.
     # Bài báo dùng ["brain", "subdural"] (2 kênh).
@@ -111,6 +114,7 @@ class ModelConfig:
     lesion_guided: LesionGuidedConfig = field(default_factory=LesionGuidedConfig)
     # Nạp trọng số Phase 1 vào student + teacher (Phase 2 warm-start).
     warm_start: str | None = None
+    warm_start_cls_head: bool = False  # nạp cả đầu phân loại của Phase 1
     resume: str | None = None
 
 
@@ -168,6 +172,8 @@ class TrainConfig:
     patience: int = 20
     save_every: int = 10
     select_f1_weight: float = 0.5
+    # Số epoch cuối được lấy trung bình trọng số, ghi vào averaged.pth; 0 = tắt.
+    average_last: int = 0
 
     @property
     def accum_steps(self) -> int:
@@ -183,7 +189,7 @@ class SSLConfig:
     consistency: str = "masked_bce"
     batch_size_unlabeled: int = 4
 
-    # ── Nhánh self-training (sinh pseudo-label ngoại tuyến rồi huấn luyện lại) ──
+    # ── Pseudo-label sinh ngoại tuyến (engine self_training và slice_labels) ──
     pseudo_label_dir: str | None = None
     # Bộ lọc ba mức: chấp nhận là DƯƠNG nếu max(prob) >= tau_pos, là ÂM nếu
     # max(prob) < tau_neg, còn ở giữa thì loại vì không đủ chắc chắn.
@@ -253,6 +259,15 @@ class Config:
             raise ValueError(
                 f"train.select_f1_weight phải trong [0, 1], nhận {self.train.select_f1_weight}"
             )
+        if not 0 <= self.train.average_last <= self.train.epochs:
+            raise ValueError(
+                f"train.average_last phải trong [0, train.epochs], nhận {self.train.average_last}"
+            )
+        if self.train.average_last > 0:
+            if self.experiment.engine == "meanteacher":
+                raise ValueError("train.average_last không hỗ trợ engine 'meanteacher'")
+            if self.train.patience < self.train.epochs:
+                raise ValueError("train.average_last cần train.patience >= train.epochs")
         if self.train.mini_batch % self.train.batch_size != 0:
             raise ValueError(
                 f"train.mini_batch ({self.train.mini_batch}) phải chia hết cho "
@@ -262,6 +277,13 @@ class Config:
             raise ValueError(
                 f"engine '{self.experiment.engine}' cần data.unlabeled_images"
             )
+        if self.experiment.engine == "slice_labels":
+            if not self.data.slice_labels:
+                raise ValueError("engine 'slice_labels' cần data.slice_labels")
+            if not self.ssl.pseudo_label_dir:
+                raise ValueError("engine 'slice_labels' cần ssl.pseudo_label_dir")
+            if self.loss.classification != "bce_pos_weight":
+                raise ValueError("engine 'slice_labels' cần loss.classification='bce_pos_weight'")
         if self.model.cls_head == "none" and self.loss.classification != "none":
             raise ValueError(
                 "model.cls_head='none' thì loss.classification cũng phải là 'none'"

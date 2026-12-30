@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import torch
@@ -15,6 +15,7 @@ from ..models.builders import build_model, warm_start
 from ..utils.logging import setup_logger
 from ..utils.scheduler import build_scheduler
 from ..utils.seeding import set_seed
+from .averaging import WeightAverage
 from .checkpoint import CheckpointManager
 from .ema import EMAModel
 
@@ -31,6 +32,7 @@ class TrainingContext:
     loaders: dict
     manager: CheckpointManager
     ema: EMAModel | None = None
+    average: WeightAverage = field(default_factory=WeightAverage)
     start_epoch: int = 1
 
     @property
@@ -98,7 +100,8 @@ def build_context(cfg: Config, device: str | None = None) -> TrainingContext:
     logger.info(f"Tham số huấn luyện được: {_count_params(model):,}")
 
     if cfg.model.warm_start:
-        report = warm_start(model, cfg.model.warm_start, map_location=dev)
+        report = warm_start(model, cfg.model.warm_start, map_location=dev,
+                            keep_cls_head=cfg.model.warm_start_cls_head)
         logger.info(f"Warm-start từ {cfg.model.warm_start}: {report.summary()}")
 
     criteria = build_criteria(

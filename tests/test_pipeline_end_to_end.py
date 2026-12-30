@@ -7,6 +7,7 @@ không nạp được vào pha sau, `meta.json` sai khoá, số kênh lệch nha
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 from pathlib import Path
@@ -134,6 +135,40 @@ def test_full_pipeline(tiny_config_file, fake_bhsd, tmp_path, img_size, capsys):
     result = run(cfg)
     assert 0.0 <= result["dice"] <= 1.0
     assert (tmp_path / "self_training" / "best_model_overall.pth").exists()
+
+
+def test_slice_label_pipeline(tiny_config_file, fake_bhsd, tmp_path, img_size):
+    """Pha 1 → mask giả dạng xác suất → Pha 2 với nhãn mức lát → chấm ``averaged.pth``."""
+    from scripts.evaluate import main as evaluate_main
+    from scripts.generate_pseudo_labels import main as generate_main
+
+    unlabeled, pseudo = fake_bhsd / "unlabeled2D" / "ct_2d", tmp_path / "pseudo"
+    names = sorted(path.name for path in unlabeled.iterdir())
+    with open(tmp_path / "labels.csv", "w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["filename", "EDH", "IPH", "IVH", "SAH", "SDH", "any"])
+        writer.writerows([name, 0, i % 2, 0, 0, 0, i % 2] for i, name in enumerate(names))
+
+    run(load_config(tiny_config_file("p1")))
+    checkpoint = str(tmp_path / "p1" / "best_model_overall.pth")
+    config = tiny_config_file("p2", {
+        "experiment": {"engine": "slice_labels"},
+        "data": {"unlabeled_images": str(unlabeled), "slice_labels": str(tmp_path / "labels.csv")},
+        "model": {"warm_start": checkpoint, "warm_start_cls_head": True},
+        "train": {"average_last": 1},
+        "ssl": {"pseudo_label_dir": str(pseudo)},
+    })
+
+    assert generate_main(["--config", config, "--checkpoint", checkpoint, "--device", "cpu", "--batch-size", "8"]) == 0
+    assert sorted(json.loads((pseudo / "meta.json").read_text(encoding="utf-8"))) == names
+    assert np.load(pseudo / "prob_2d" / f"{names[0][:-4]}_prob.npy").shape == (img_size, img_size)
+
+    metrics = run(load_config(config))
+    result = tmp_path / "metrics.json"
+    assert evaluate_main(["--config", config, "--checkpoint", str(tmp_path / "p2" / "averaged.pth"),
+                          "--device", "cpu", "--out", str(result)]) == 0
+    assert json.loads(result.read_text(encoding="utf-8"))["dice"] == pytest.approx(metrics["dice"])
+    assert "bỏ đầu phân loại 0 | thiếu 0" in (tmp_path / "p2" / "train.log").read_text(encoding="utf-8")
 
 
 def test_phase1_checkpoint_warm_starts_phase2(tiny_config_file, fake_bhsd, tmp_path, img_size):

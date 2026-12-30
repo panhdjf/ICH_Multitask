@@ -73,6 +73,8 @@ def test_phase2_from_base_config_matches_reported_setup():
     [
         ("model_base", "phase2_meanteacher_from_base"),
         ("model_lesion_guided_seg_focus", "phase2_meanteacher_from_lesion_guided"),
+        ("model_lesion_guided_seg_focus", "phase2_slice_labels_from_seg_focus"),
+        ("model_lesion_guided_cls_focus", "phase2_slice_labels_from_cls_focus"),
     ],
 )
 def test_phase2_uses_same_windows_as_its_phase1_model(phase1_name, phase2_name):
@@ -117,6 +119,26 @@ def test_lesion_guided_cls_focus_config():
     cfg.loss.weighting.alpha = base.loss.weighting.alpha
     for section in ("data", "model", "loss", "optim", "train"):
         assert getattr(cfg, section) == getattr(base, section)
+
+
+@pytest.mark.parametrize("focus", ["seg_focus", "cls_focus"])
+def test_phase2_slice_labels_config(focus):
+    phase1 = load_config(CONFIG_DIR / f"model_lesion_guided_{focus}.yaml")
+    cfg = load_config(CONFIG_DIR / f"phase2_slice_labels_from_{focus}.yaml")
+    assert (cfg.experiment.engine, cfg.experiment.seed) == ("slice_labels", 0)
+    assert Path(cfg.model.warm_start) == Path(phase1.experiment.output_dir) / "best_model_overall.pth"
+    assert cfg.model.warm_start_cls_head
+    assert Path(cfg.ssl.pseudo_label_dir).parent == Path(cfg.experiment.output_dir)
+    train, optim = cfg.train, cfg.optim
+    assert (train.epochs, train.patience, train.average_last) == (60, 60, 5)
+    assert (train.batch_size, cfg.ssl.batch_size_unlabeled, train.mini_batch) == (4, 4, 32)
+    assert (optim.lr, optim.scheduler.warmup_epochs, optim.scheduler.eta_min) == (3e-4, 1, 3e-6)
+
+    optim.lr, optim.scheduler = phase1.optim.lr, phase1.optim.scheduler
+    cfg.data.unlabeled_images = cfg.data.slice_labels = None
+    cfg.model.warm_start, cfg.model.warm_start_cls_head = None, False
+    for section in ("data", "model", "loss", "optim"):
+        assert getattr(cfg, section) == getattr(phase1, section)
 
 
 def test_lesion_guided_bcedice_fixed_only_changes_loss():

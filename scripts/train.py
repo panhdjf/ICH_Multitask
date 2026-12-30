@@ -1,7 +1,8 @@
-"""Điểm vào huấn luyện cho cả ba engine.
+"""Điểm vào huấn luyện cho mọi engine.
 
     python scripts/train.py --config configs/model_base.yaml
     python scripts/train.py --config configs/phase2_meanteacher_from_base.yaml
+    python scripts/train.py --config configs/phase2_slice_labels_from_seg_focus.yaml
     python scripts/train.py --config configs/base.yaml --set optim.lr=1e-4 train.epochs=50
 
 ``--set`` nhận nhiều cặp ``khóa.lồng.nhau=giá_trị``, tiện để quét siêu tham số mà

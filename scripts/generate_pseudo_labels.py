@@ -3,7 +3,11 @@
     python scripts/generate_pseudo_labels.py --config configs/phase2_self_training.yaml \\
         --checkpoint runs/phase1/best_model_overall.pth
 
-Bộ lọc ba mức trên xác suất segmentation lớn nhất của mỗi lát:
+Với engine ``slice_labels``, ghi xác suất của **mọi** lát, trung bình trên các góc nhìn
+trong ``ihc/engine/views.py``, vào ``<pseudo_label_dir>/prob_2d/<stem>_prob.npy``
+(uint8, 0..255) cùng ``meta.json``.
+
+Với các engine khác, dùng bộ lọc ba mức trên xác suất segmentation lớn nhất của mỗi lát:
 
 * ``max(p) >= tau_pos``  → nhận là lát **dương**, mask giả = ``p > 0.5``
   (loại thêm nếu số điểm ảnh tổn thương < ``pseudo_min_fg_pixels`` — vùng quá
@@ -32,16 +36,19 @@ from tqdm import tqdm
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ihc.config import load_config  # noqa: E402
+from ihc.data.preprocessing import unwrap_hu  # noqa: E402
 from ihc.data.windowing import stack_windows  # noqa: E402
 from ihc.engine.context import resolve_device  # noqa: E402
+from ihc.engine.views import average_views  # noqa: E402
 from ihc.models.builders import build_model, load_weights  # noqa: E402
 
 
 class _RawSlices(Dataset):
     """Chỉ đọc ảnh và resize — không tăng cường, vì đây là bước suy luận."""
 
-    def __init__(self, image_dir: str, windows: list[str], img_size: int):
+    def __init__(self, image_dir: str, windows: list[str], img_size: int, unwrap: bool = False):
         self.image_dir = image_dir
+        self.unwrap = unwrap
         self.windows = windows
         self.img_size = img_size
         self.files = sorted(f for f in os.listdir(image_dir) if f.endswith(".npy"))
@@ -51,7 +58,8 @@ class _RawSlices(Dataset):
 
     def __getitem__(self, idx: int) -> dict:
         name = self.files[idx]
-        hu = np.load(os.path.join(self.image_dir, name)).astype(np.float32)
+        hu = np.load(os.path.join(self.image_dir, name))
+        hu = (unwrap_hu(hu) if self.unwrap else hu).astype(np.float32)
         image = torch.from_numpy(stack_windows(hu, self.windows)).float()
         image = TF.resize(image, [self.img_size, self.img_size], InterpolationMode.BILINEAR)
         return {"image": image, "filename": name}
@@ -75,14 +83,17 @@ def generate(cfg, checkpoint_path: str, device, batch_size: int) -> dict:
     print(f"Nạp trọng số: {load_weights(model, checkpoint).summary()}")
     model.eval()
 
-    output_dir = cfg.ssl.pseudo_label_dir
-    mask_dir = os.path.join(output_dir, "mask_2d")
-    os.makedirs(mask_dir, exist_ok=True)
-
-    dataset = _RawSlices(cfg.data.unlabeled_images, cfg.data.windows, cfg.data.img_size)
+    soft = cfg.experiment.engine == "slice_labels"
+    dataset = _RawSlices(cfg.data.unlabeled_images, cfg.data.windows, cfg.data.img_size, unwrap=soft)
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False,
                         num_workers=cfg.data.num_workers)
     print(f"Chạy trên {len(dataset)} lát không nhãn")
+    if soft:
+        return _write_probabilities(cfg, model, loader, device)
+
+    output_dir = cfg.ssl.pseudo_label_dir
+    mask_dir = os.path.join(output_dir, "mask_2d")
+    os.makedirs(mask_dir, exist_ok=True)
 
     tau_pos, tau_neg = cfg.ssl.pseudo_tau_pos, cfg.ssl.pseudo_tau_neg
     min_fg = cfg.ssl.pseudo_min_fg_pixels
@@ -131,6 +142,27 @@ def generate(cfg, checkpoint_path: str, device, batch_size: int) -> dict:
         json.dump(meta, handle, indent=2)
 
     return stats
+
+
+def _write_probabilities(cfg, model, loader, device) -> dict:
+    output_dir = cfg.ssl.pseudo_label_dir
+    prob_dir = os.path.join(output_dir, "prob_2d")
+    os.makedirs(prob_dir, exist_ok=True)
+    amp = cfg.optim.amp and device.type == "cuda"
+    meta: dict[str, dict] = {}
+
+    for batch in tqdm(loader, desc="Sinh mask giả"):
+        with torch.amp.autocast(device.type, enabled=amp):
+            probs, _ = average_views(model, batch["image"].to(device))
+        for name, prob in zip(batch["filename"], (probs[:, 0] * 255).round().byte().cpu().numpy()):
+            np.save(os.path.join(prob_dir, f"{name[:-4]}_prob.npy"), prob)
+            meta[name] = {"type": "probability", "fg_pixels": int((prob > 127).sum())}
+
+    with open(os.path.join(output_dir, "meta.json"), "w", encoding="utf-8") as handle:
+        json.dump(meta, handle, indent=2)
+
+    positive = sum(entry["fg_pixels"] > 0 for entry in meta.values())
+    return {"total": len(meta), "positive": positive, "negative": len(meta) - positive, "rejected": 0}
 
 
 def main(argv=None) -> int:

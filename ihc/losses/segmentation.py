@@ -133,6 +133,25 @@ class FocalDiceLoss(nn.Module):
         )
 
 
+class PseudoMaskLoss(nn.Module):
+    """BCE với xác suất mềm + Dice với mask ``prob > 0.5``, chỉ tính trên các lát ``has_mask``."""
+
+    def __init__(self, empty_smooth: float | None = None):
+        super().__init__()
+        self.bce = nn.BCEWithLogitsLoss()
+        self.dice = DiceLoss(empty_smooth=empty_smooth)
+
+    def forward(
+        self, logits: torch.Tensor, probs: torch.Tensor, has_mask: torch.Tensor
+    ) -> torch.Tensor:
+        known = has_mask > 0
+        if not known.any():
+            return logits.sum() * 0.0
+        share = known.float().mean()
+        logits, probs = logits[known], probs[known]
+        return share * (self.bce(logits, probs) + self.dice(logits, (probs > 0.5).to(probs.dtype)))
+
+
 def build_segmentation_loss(
     name: str,
     gamma: float = 2.0,

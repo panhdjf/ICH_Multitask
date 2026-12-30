@@ -9,6 +9,7 @@ from torch.utils.data import DataLoader
 
 from ..config import Config
 from .bhsd import BHSDLabeledDataset, BHSDUnlabeledDataset
+from .slice_labels import BHSDSliceLabeledDataset
 from .transforms import build_transform
 
 
@@ -62,6 +63,24 @@ def build_unlabeled_dataset(cfg: Config) -> BHSDUnlabeledDataset:
     )
 
 
+def build_slice_labeled_dataset(cfg: Config, n_slices: int) -> BHSDSliceLabeledDataset:
+    """Mỗi epoch ``n_slices`` lát, tỉ lệ lát không có máu theo ``data.bg_keep_ratio``."""
+    d = cfg.data
+    n_positive = round(n_slices / (1 + d.bg_keep_ratio))
+    return BHSDSliceLabeledDataset(
+        image_dir=d.unlabeled_images,
+        pseudo_label_dir=cfg.ssl.pseudo_label_dir,
+        slice_labels=d.slice_labels,
+        windows=d.windows,
+        n_positive=n_positive,
+        n_negative=n_slices - n_positive,
+        transform=build_transform(d.augmentation, d.img_size, mode="train", windows=d.windows),
+        window_jitter=d.window_jitter,
+        cutmix_prob=d.cutmix_prob,
+        seed=cfg.experiment.seed,
+    )
+
+
 def build_dataloaders(cfg: Config) -> dict[str, DataLoader]:
     """Dựng loader cho engine đang chạy; khóa 'unlabeled' chỉ có với SSL."""
     train_ds, val_ds = build_labeled_datasets(cfg)
@@ -90,9 +109,10 @@ def build_dataloaders(cfg: Config) -> dict[str, DataLoader]:
         ),
     }
 
-    if cfg.experiment.engine == "meanteacher":
+    if cfg.experiment.engine in ("meanteacher", "slice_labels"):
         loaders["unlabeled"] = DataLoader(
-            build_unlabeled_dataset(cfg),
+            build_unlabeled_dataset(cfg) if cfg.experiment.engine == "meanteacher"
+            else build_slice_labeled_dataset(cfg, len(train_ds)),
             batch_size=cfg.ssl.batch_size_unlabeled,
             shuffle=True,
             drop_last=True,

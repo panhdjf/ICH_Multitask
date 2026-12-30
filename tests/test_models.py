@@ -251,6 +251,25 @@ def test_warm_start_skips_classification_head(tmp_path):
     )
 
 
+def test_warm_start_can_keep_the_classification_head(tmp_path):
+    phase1, phase2 = _model(cls_head="lesion_guided"), _model(cls_head="lesion_guided")
+    path = tmp_path / "phase1.pth"
+    torch.save({"model_state_dict": phase1.state_dict()}, path)
+
+    report = warm_start(phase2, str(path), keep_cls_head=True)
+    assert not report.skipped_cls and not report.missing
+    for a, b in zip(phase1.state_dict().values(), phase2.state_dict().values()):
+        torch.testing.assert_close(a, b)
+
+
+@pytest.mark.parametrize("cls_head", ["smp_aux", "none"])
+def test_keeping_a_classification_head_that_does_not_fit_is_an_error(tmp_path, cls_head):
+    path = tmp_path / "phase1.pth"
+    torch.save({"model_state_dict": _model(cls_head=cls_head).state_dict()}, path)
+    with pytest.raises(ValueError, match="warm_start_cls_head"):
+        warm_start(_model(cls_head="lesion_guided"), str(path), keep_cls_head=True)
+
+
 def test_channel_mismatch_gives_actionable_error(tmp_path):
     """Checkpoint Phase 1 hai kênh không nạp được vào mô hình ba kênh."""
     phase1 = _model(in_channels=2)
